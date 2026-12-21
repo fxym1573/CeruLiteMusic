@@ -21,6 +21,11 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        // 仅打包 arm64-v8a，与 release APK 文件名中的 ABI 标识保持一致
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
