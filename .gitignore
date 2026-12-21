@@ -29,5 +29,8 @@ captures/
 *.keystore
 keystore.properties
 
+# 音源插件（不随源码发布）
+qingmusic-v3-plugin.js
+
 # 其他
 *.log
