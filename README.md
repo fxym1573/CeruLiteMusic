@@ -111,4 +111,3 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 说明
 
 - 本项目为个人使用/学习用途，音源插件由用户自行导入，项目不内置任何第三方音源配置。
-- 插件脚本 `qingmusic-v3-plugin.js` 仅本地保留，不随仓库发布。
