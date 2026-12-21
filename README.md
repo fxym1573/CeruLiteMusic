@@ -5,7 +5,6 @@
 - 包名：`com.cerulite.music`
 - 当前版本：`1.0`（`versionCode = 1`）
 - 最低系统：Android 7.0（API 24）
-- 仓库：`fxym1573/CeruLiteMusic`（私有）
 
 ## 功能特性
 
