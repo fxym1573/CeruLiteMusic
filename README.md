@@ -1,5 +1,5 @@
 # Ceru Lite
-项目参考：CeruMusic 开发
+项目参考：[CeruMusic](https://github.com/timeshiftsauce/CeruMusic) 开发
 轻量级 Android 音乐播放器
 
 - 基于 Jetpack Compose + Media3 构建。以「插件化音源」为核心
@@ -106,7 +106,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 3. `ApkDownloader` 下载到 `Download/CeruLiteMusic/Update/`，回调进度并支持取消。
 4. `ApkInstaller` 检查「安装未知来源」权限，必要时跳转系统设置，随后拉起安装器。
 
-> 注意：仓库为**私有**，匿名调用 GitHub releases API 会返回 404。要启用应用内更新，需为更新请求配置访问令牌，或把版本信息/releases 放到可公开读取的位置。
+> 仓库为公开（Public），匿名调用 GitHub releases API 即可读取最新版本；发布正式版由 `.github/workflows/build-release.yaml` 在 Actions 手动触发（输入 tag），自动签名并上传 APK 到 Release。
 
 ## 说明
 
