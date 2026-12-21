@@ -1,0 +1,107 @@
+name: Build Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: 'Release Tag (v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  BuildRelease:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # 从输入的 tag 解析版本号：v1.2.3 -> versionName=1.2.3, versionCode=102003
+      - name: Convert and set version env
+        id: process-version
+        run: |
+          VERSION_TAG="${{ inputs.release-tag }}"
+          VERSION_TAG="${VERSION_TAG#v}"
+          IFS='.' read -ra VERSION_PARTS <<< "$VERSION_TAG"
+          VERSION_CODE=$(printf "%1d%02d%03d" "${VERSION_PARTS[0]}" "${VERSION_PARTS[1]}" "${VERSION_PARTS[2]}")
+          echo "versionName=$VERSION_TAG" >> $GITHUB_OUTPUT
+          echo "versionCode=$VERSION_CODE" >> $GITHUB_OUTPUT
+
+      # 把版本号写回 app/build.gradle.kts
+      - name: Rewrite version
+        run: |
+          sed -i 's/versionName = "[^"]*"/versionName = "${{ steps.process-version.outputs.versionName }}"/' app/build.gradle.kts
+          sed -i 's/versionCode = [0-9]*/versionCode = ${{ steps.process-version.outputs.versionCode }}/' app/build.gradle.kts
+          grep -E 'versionCode = |versionName = ' app/build.gradle.kts | head -2
+
+      # 正式签名：配置了 4 个 Secrets 则生成密钥文件走正式签名；否则回退 debug 签名
+      - name: Setup signing
+        env:
+          SIGNING_STORE_BASE64: ${{ secrets.SIGNING_STORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_STORE_BASE64" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
+            echo "$SIGNING_STORE_BASE64" | base64 -d > release.keystore
+            printf 'keystore.password=%s\nkey.alias=%s\nkey.password=%s\n' \
+              "$SIGNING_STORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD" > signing.properties
+            echo "Formal signing configured from secrets."
+          else
+            rm -f signing.properties release.keystore
+            echo "Signing secrets incomplete; falling back to debug signing."
+          fi
+
+      - name: Release Build
+        run: ./gradlew --no-daemon app:assembleRelease
+
+      # 生成更新说明：取上一个 tag 到当前的提交标题，供 App 内更新接口读取
+      - name: Generate release notes
+        id: release-notes
+        run: |
+          {
+            echo "## 发生了什么变化"
+            # 取当前已存在的最新 tag（排除本次要发布的 tag）作为对比基点
+            PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${{ inputs.release-tag }}$" | head -1 || true)
+            if [ -n "$PREV_TAG" ]; then
+              git log --pretty=format:'* %s' "$PREV_TAG..HEAD" 2>/dev/null || git log --pretty=format:'* %s' -20
+            else
+              git log --pretty=format:'* %s' -20
+            fi
+            echo ""
+          } > release_notes.md
+          cat release_notes.md
+
+      # 构建成功后删除同 tag 的旧 release，避免重复资产残留
+      - name: Delete old ${{ inputs.release-tag }} release and tag
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete "${{ inputs.release-tag }}" --yes --cleanup-tag || echo "No previous release to delete."
+          git push origin --delete "${{ inputs.release-tag }}" 2>/dev/null || echo "No previous tag on remote."
+
+      - name: Tag Repo
+        run: |
+          git tag -f "${{ inputs.release-tag }}"
+          git push origin "refs/tags/${{ inputs.release-tag }}" --force
+
+      - name: Upload Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release-tag }}
+          files: app/build/outputs/apk/release/*.apk
+          body_path: release_notes.md

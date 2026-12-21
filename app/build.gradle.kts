@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -27,9 +29,28 @@ android {
         buildConfig = true
     }
 
+    // 正式签名：根目录存在 signing.properties + release.keystore 时使用正式签名；
+    // 否则 release 回退到 debug 签名（保证本地/CI 无密钥时也能产出可安装的 APK）。
+    // 密钥文件由 CI 在构建时从 GitHub Secrets 生成，不随仓库提交。
+    signingConfigs {
+        val keystoreProps = rootProject.file("signing.properties")
+        if (keystoreProps.exists()) {
+            create("release") {
+                val prop = Properties().apply {
+                    keystoreProps.inputStream().use { load(it) }
+                }
+                storeFile = rootProject.file("release.keystore")
+                storePassword = prop.getProperty("keystore.password")
+                keyAlias = prop.getProperty("key.alias")
+                keyPassword = prop.getProperty("key.password")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs["debug"]
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

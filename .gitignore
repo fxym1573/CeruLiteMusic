@@ -28,6 +28,8 @@ captures/
 *.jks
 *.keystore
 keystore.properties
+signing.properties
+release.keystore
 
 # 音源插件（不随源码发布）
 qingmusic-v3-plugin.js
