@@ -68,7 +68,8 @@ jobs:
       - name: Release Build
         run: ./gradlew --no-daemon app:assembleRelease
 
-      # 生成更新说明：取上一个 tag 到当前的提交标题，供 App 内更新接口读取
+      # 生成更新说明：只保留改动 App 源码（app/src 下的 .kt/.java）的提交，
+      # 过滤纯文档（README 等 .md）与构建配置（gradle/yaml）提交，供 App 内更新接口读取
       - name: Generate release notes
         id: release-notes
         run: |
@@ -77,9 +78,20 @@ jobs:
             # 取当前已存在的最新 tag（排除本次要发布的 tag）作为对比基点
             PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${{ inputs.release-tag }}$" | head -1 || true)
             if [ -n "$PREV_TAG" ]; then
-              git log --pretty=format:'* %s' "$PREV_TAG..HEAD" 2>/dev/null || git log --pretty=format:'* %s' -20
+              COMMITS=$(git rev-list "$PREV_TAG..HEAD" 2>/dev/null || true)
             else
-              git log --pretty=format:'* %s' -20
+              COMMITS=$(git rev-list -20 HEAD)
+            fi
+            count=0
+            for c in $COMMITS; do
+              if git diff-tree --no-commit-id --name-only -r "$c" | grep -qE '^app/src/.*\.(kt|java)$'; then
+                git log -1 --pretty=format:'* %s' "$c"
+                echo ""
+                count=$((count + 1))
+              fi
+            done
+            if [ "$count" -eq 0 ]; then
+              echo "* 维护性更新，无功能变更"
             fi
             echo ""
           } > release_notes.md
