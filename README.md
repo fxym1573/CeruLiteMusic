@@ -82,7 +82,6 @@ app/src/main/java/com/cerulite/music/
 | `log/` | 应用日志 |
 | `Update/` | 应用更新下载的 APK |
 
-> 说明：`[by:CeruMusic]` 歌单标记、`CeruMusic-PlaylistSecretKey` 加密密钥、插件 host 与 JS bridge、User-Agent 中的 `CeruMusic` 前缀均为兼容标识符，与旧版本数据/插件互通，不属于显示名。
 
 ## 构建
 
