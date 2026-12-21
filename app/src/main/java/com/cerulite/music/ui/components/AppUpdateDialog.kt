@@ -82,7 +82,6 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
     var mirrors by remember { mutableStateOf<List<MirrorSelector.Mirror>>(emptyList()) }
     var selectedMirror by remember { mutableStateOf("") }
     var probeDone by remember { mutableStateOf(false) }
-    var showMirrorPicker by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<ApkDownloader.Progress?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var downloadUri by remember { mutableStateOf<Uri?>(null) }
@@ -139,12 +138,12 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
         onDispose { downloadJob?.cancel() }
     }
 
-    // 点击「立即更新」：先弹出独立的镜像测速选择窗，再开始测速
+    // 点击「立即更新」：当前弹窗切换到测速选择阶段，同时开始测速
     fun openMirrorPicker() {
-        showMirrorPicker = true
         probeDone = false
         mirrors = emptyList()
         selectedMirror = ""
+        phase = Phase.SelectingMirror
         scope.launch {
             val probed = MirrorSelector.probeAll(context)
             mirrors = probed
@@ -198,7 +197,7 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "检查更新",
+                            text = if (phase == Phase.SelectingMirror) "选择下载线路" else "检查更新",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
@@ -223,6 +222,13 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
                             Phase.NoUpdate -> NoUpdateView(colors)
                             is Phase.Error -> ErrorView(error.orEmpty(), colors)
                             Phase.Found -> result?.let { r -> FoundView(r = r, colors = colors) } ?: CheckingView()
+                            Phase.SelectingMirror -> MirrorPickerView(
+                                mirrors = mirrors,
+                                selectedMirror = selectedMirror,
+                                probeDone = probeDone,
+                                onSelect = { selectedMirror = it },
+                                colors = colors,
+                            )
                             Phase.Downloading -> result?.let { r ->
                                 DownloadingView(r, progress, colors)
                             } ?: CheckingView()
@@ -235,30 +241,17 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
                     Actions(
                         phase = phase,
                         canCancel = cancelling,
+                        probeDone = probeDone,
                         onDismiss = onDismiss,
                         onUpdate = { openMirrorPicker() },
                         onRetry = { retryTick++ },
                         onCancel = { cancelling = true },
+                        onStartDownload = { result?.let { startDownload(it) } },
+                        onBackToFound = { phase = Phase.Found },
                     )
                 }
             }
         }
-    }
-
-    // 独立的镜像测速选择弹窗（对齐 ClashMeta：点「立即更新」后才弹出并测速）
-    if (showMirrorPicker) {
-        MirrorPickerDialog(
-            mirrors = mirrors,
-            selectedMirror = selectedMirror,
-            probeDone = probeDone,
-            onSelect = { selectedMirror = it },
-            onStart = {
-                showMirrorPicker = false
-                result?.let { startDownload(it) }
-            },
-            onDismiss = { showMirrorPicker = false },
-            colors = colors,
-        )
     }
 }
 
@@ -340,124 +333,62 @@ private fun FoundView(
     }
 }
 
-/** 独立的镜像测速选择弹窗：对齐 ClashMeta 的下载源选择体验。 */
+/** 镜像测速选择视图：作为主弹窗内容区的一个阶段渲染。 */
 @Composable
-private fun MirrorPickerDialog(
+private fun MirrorPickerView(
     mirrors: List<MirrorSelector.Mirror>,
     selectedMirror: String,
     probeDone: Boolean,
     onSelect: (String) -> Unit,
-    onStart: () -> Unit,
-    onDismiss: () -> Unit,
     colors: androidx.compose.material3.ColorScheme,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = true),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
-                shape = RoundedCornerShape(8.dp),
-                color = colors.surfaceContainerLow,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!probeDone) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.heightIn(max = 520.dp)) {
-                    // 标题栏
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "选择下载线路",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
+                CircularProgressIndicator(
+                    color = colors.primary,
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("正在测速下载线路…", fontSize = 13.sp, color = colors.onSurfaceVariant)
+            }
+        } else {
+            mirrors.forEach { m ->
+                val isSelected = m.url == selectedMirror
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (isSelected) colors.primaryContainer else colors.surfaceContainer,
                         )
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Filled.Close, contentDescription = "关闭", tint = colors.onSurfaceVariant)
-                        }
-                    }
-                    HorizontalDivider(color = colors.outlineVariant)
-
-                    // 线路列表
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                    ) {
-                        if (!probeDone) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(
-                                    color = colors.primary,
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text("正在测速下载线路…", fontSize = 13.sp, color = colors.onSurfaceVariant)
-                            }
-                        } else {
-                            mirrors.forEach { m ->
-                                val isSelected = m.url == selectedMirror
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (isSelected) colors.primaryContainer else colors.surfaceContainer,
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (isSelected) colors.primary else colors.outlineVariant,
-                                            RoundedCornerShape(6.dp),
-                                        )
-                                        .clickable { onSelect(m.url) }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    androidx.compose.material3.RadioButton(
-                                        selected = isSelected,
-                                        onClick = { onSelect(m.url) },
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = mirrorLabelOne(m),
-                                        fontSize = 13.sp,
-                                        color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = colors.outlineVariant)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedButton(onClick = onDismiss) { Text("取消") }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = onStart,
-                            enabled = probeDone,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primary,
-                                contentColor = colors.onPrimary,
-                            ),
-                        ) { Text("开始下载") }
-                    }
+                        .border(
+                            1.dp,
+                            if (isSelected) colors.primary else colors.outlineVariant,
+                            RoundedCornerShape(6.dp),
+                        )
+                        .clickable { onSelect(m.url) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.RadioButton(
+                        selected = isSelected,
+                        onClick = { onSelect(m.url) },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = mirrorLabelOne(m),
+                        fontSize = 13.sp,
+                        color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -507,10 +438,13 @@ private fun InstallingView(colors: androidx.compose.material3.ColorScheme) {
 private fun Actions(
     phase: Phase,
     canCancel: Boolean,
+    probeDone: Boolean,
     onDismiss: () -> Unit,
     onUpdate: () -> Unit,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
+    onStartDownload: () -> Unit,
+    onBackToFound: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -536,6 +470,18 @@ private fun Actions(
                     ),
                 ) { Text("立即更新") }
             }
+            Phase.SelectingMirror -> {
+                OutlinedButton(onClick = onBackToFound) { Text("取消") }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onStartDownload,
+                    enabled = probeDone,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) { Text("开始下载") }
+            }
             Phase.Downloading -> {
                 OutlinedButton(onClick = onCancel, enabled = !canCancel) {
                     Text(if (canCancel) "取消中…" else "取消下载")
@@ -551,6 +497,7 @@ private sealed interface Phase {
     data object NoUpdate : Phase
     data object Error : Phase
     data object Found : Phase
+    data object SelectingMirror : Phase
     data object Downloading : Phase
     data object Installing : Phase
 }
