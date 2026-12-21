@@ -65,6 +65,37 @@ android {
     }
 }
 
+// release APK 统一文件名：cerulitemusic-<versionName>-arm64-v8a-release.apk
+val renameReleaseApk = tasks.register("renameReleaseApk") {
+    doLast {
+        val versionName = android.defaultConfig.versionName ?: "unknown"
+        val apkName = "cerulitemusic-$versionName-arm64-v8a-release.apk"
+        val outDir = layout.buildDirectory.dir("outputs/apk/release").get().asFile
+        val apks = outDir.listFiles { file -> file.isFile && file.extension == "apk" }
+        if (apks.isNullOrEmpty()) return@doLast
+        apks.forEach { apk ->
+            if (apk.name != apkName) {
+                apk.copyTo(File(outDir, apkName), overwrite = true)
+                apk.delete()
+            }
+        }
+        // 同步更新 output-metadata.json，避免元数据仍指向旧文件名
+        val metaFile = File(outDir, "output-metadata.json")
+        if (metaFile.exists()) {
+            val updated = metaFile.readText().replace(
+                Regex("\"outputFile\"\\s*:\\s*\"[^\"]*\\.apk\""),
+                "\"outputFile\": \"$apkName\"",
+            )
+            metaFile.writeText(updated)
+        }
+    }
+}
+tasks.configureEach {
+    if (name == "assembleRelease") {
+        finalizedBy(renameReleaseApk)
+    }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
