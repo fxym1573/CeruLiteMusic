@@ -21,11 +21,6 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        // 仅打包 arm64-v8a，与 release APK 文件名中的 ABI 标识保持一致
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -68,19 +63,29 @@ android {
             useLegacyPackaging = true
         }
     }
+
+    // 按 ABI 分别打包（每个包只含对应架构的 so），另出一个含全部 ABI 的 universal 通用包
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
 }
 
-// release APK 统一文件名：cerulitemusic-<versionName>-arm64-v8a-release.apk
+// release APK 按标识分别命名：cerulitemusic-<versionName>-<abi|universal>-release.apk
 val renameReleaseApk = tasks.register("renameReleaseApk") {
     doLast {
         val versionName = android.defaultConfig.versionName ?: "unknown"
-        val apkName = "cerulitemusic-$versionName-arm64-v8a-release.apk"
         val outDir = layout.buildDirectory.dir("outputs/apk/release").get().asFile
-        val apks = outDir.listFiles { file -> file.isFile && file.extension == "apk" }
-        if (apks.isNullOrEmpty()) return@doLast
-        apks.forEach { apk ->
-            if (apk.name != apkName) {
-                apk.copyTo(File(outDir, apkName), overwrite = true)
+        val apkPattern = Regex("app-(armeabi-v7a|arm64-v8a|x86_64|universal)-release\\.apk")
+        outDir.listFiles { file -> file.isFile && file.extension == "apk" }?.forEach { apk ->
+            val tag = apkPattern.matchEntire(apk.name)?.groupValues?.get(1) ?: return@forEach
+            val target = File(outDir, "cerulitemusic-$versionName-$tag-release.apk")
+            if (apk != target) {
+                apk.copyTo(target, overwrite = true)
                 apk.delete()
             }
         }
@@ -88,9 +93,8 @@ val renameReleaseApk = tasks.register("renameReleaseApk") {
         val metaFile = File(outDir, "output-metadata.json")
         if (metaFile.exists()) {
             val updated = metaFile.readText().replace(
-                Regex("\"outputFile\"\\s*:\\s*\"[^\"]*\\.apk\""),
-                "\"outputFile\": \"$apkName\"",
-            )
+                Regex("\"outputFile\"\\s*:\\s*\"app-(armeabi-v7a|arm64-v8a|x86_64|universal)-release\\.apk\""),
+            ) { match -> "\"outputFile\": \"cerulitemusic-$versionName-${match.groupValues[1]}-release.apk\"" }
             metaFile.writeText(updated)
         }
     }
