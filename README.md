@@ -1,10 +1,10 @@
 # Ceru Lite
 项目参考：CeruMusic 开发
-轻量级 Android 音乐播放器，基于 Jetpack Compose + Media3 构建。以「插件化音源」为核心：本地音乐管理与在线音源通过统一能力接口接入，支持逐字歌词、边听边缓存、多版本音质下载与歌单备份。
+轻量级 Android 音乐播放器
 
-- 包名：`com.cerulite.music`
-- 当前版本：`1.0`（`versionCode = 1`）
-- 最低系统：Android 7.0（API 24）
+- 基于 Jetpack Compose + Media3 构建。以「插件化音源」为核心
+- 本地音乐管理与在线音源通过统一能力接口接入
+- ，支持逐字歌词、边听边缓存、多版本音质下载与歌单备份
 
 ## 功能特性
 
