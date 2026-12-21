@@ -1,8 +1,7 @@
 package com.cerulite.music.data
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import java.io.File
 
 object ScanFoldersRepository {
     private const val PREFS_NAME = "scan_folders"
@@ -19,19 +18,32 @@ object ScanFoldersRepository {
             .apply()
     }
 
-    fun add(context: Context, uri: Uri) {
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        context.contentResolver.takePersistableUriPermission(uri, flags)
-        save(context, load(context) + uri.toString())
+    /** 存储扫描目录的绝对路径。应用持有「所有文件访问权限」，直接按路径扫描，不依赖 SAF 授权。 */
+    fun add(context: Context, path: String) {
+        val normalized = path.trim().takeIf { it.isNotBlank() } ?: return
+        save(context, load(context) + normalized)
     }
 
-    fun remove(context: Context, uriString: String) {
-        save(context, load(context) - uriString)
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(
-                Uri.parse(uriString),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        }
+    fun remove(context: Context, path: String) {
+        save(context, load(context) - path)
+    }
+
+    /** 兼容旧数据：历史上这里存过 SAF tree Uri，尽力转成绝对路径；转不了则丢弃。 */
+    fun loadPaths(context: Context): Set<String> =
+        load(context).mapNotNull { stored ->
+            when {
+                stored.startsWith("/") && File(stored).exists() -> stored
+                stored.startsWith("content://") -> uriToLegacyPath(stored)
+                else -> null
+            }
+        }.toSet()
+
+    private fun uriToLegacyPath(uriString: String): String? {
+        val marker = "/tree/"
+        val idx = uriString.indexOf(marker)
+        if (idx < 0) return null
+        val docId = android.net.Uri.decode(uriString.substring(idx + marker.length).substringBefore(':'))
+        val decoded = docId.replace(':', '/')
+        return if (decoded.startsWith("/")) decoded else "/storage/emulated/0/$decoded"
     }
 }

@@ -1,7 +1,5 @@
 package com.cerulite.music.ui.screens
 
-import android.content.Context
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -28,16 +26,12 @@ import com.cerulite.music.ui.components.PickerTarget
 import com.cerulite.music.ui.components.rememberDirectoryPickerController
 import com.cerulite.music.data.MusicRepository
 import androidx.compose.ui.unit.sp
-import androidx.documentfile.provider.DocumentFile
 import com.cerulite.music.data.ScanFoldersRepository
 import com.cerulite.music.ui.theme.Brand
+import java.io.File
 
-private fun folderDisplayName(context: Context, uriString: String): String {
-    val uri = Uri.parse(uriString)
-    return DocumentFile.fromTreeUri(context, uri)?.name
-        ?: uri.lastPathSegment?.let { Uri.decode(it) }
-        ?: uriString
-}
+private fun folderDisplayName(path: String): String =
+    File(path).name.ifBlank { path }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,8 +41,8 @@ fun ScanSettingsScreen(onBack: () -> Unit) {
 
     val folderPicker = rememberDirectoryPickerController()
 
-    fun removeFolder(uriString: String) {
-        ScanFoldersRepository.remove(context, uriString)
+    fun removeFolder(path: String) {
+        ScanFoldersRepository.remove(context, path)
         folders = ScanFoldersRepository.load(context)
     }
 
@@ -141,7 +135,7 @@ fun ScanSettingsScreen(onBack: () -> Unit) {
                 }
             } else {
                 LazyColumn(modifier = Modifier.weight(1f)) {
-                    items(folders.toList(), key = { it }) { uriString ->
+                    items(folders.toList(), key = { it }) { path ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -156,14 +150,14 @@ fun ScanSettingsScreen(onBack: () -> Unit) {
                             )
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                text = folderDisplayName(context, uriString),
+                                text = folderDisplayName(path),
                                 fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { removeFolder(uriString) }) {
+                            IconButton(onClick = { removeFolder(path) }) {
                                 Icon(
                                     Icons.Filled.Close,
                                     contentDescription = null,
@@ -181,9 +175,11 @@ fun ScanSettingsScreen(onBack: () -> Unit) {
         controller = folderPicker,
         target = PickerTarget.DIRECTORY,
     ) { result ->
-        val uri = result.uri ?: result.path?.let { FileAccess.pathToTreeUri(it) }
-        if (uri != null) {
-            ScanFoldersRepository.add(context, uri)
+        // 两条入口统一存绝对路径：应用内浏览器直接给 path，系统浏览器给的 tree Uri 转成 path。
+        // 应用持有「所有文件访问权限」，按路径扫描，不再依赖 SAF 持久授权。
+        val path = result.path ?: result.uri?.let { FileAccess.uriToPath(context, it) }
+        if (!path.isNullOrBlank()) {
+            ScanFoldersRepository.add(context, path)
             folders = ScanFoldersRepository.load(context)
             MusicRepository.scanAsync(context)
         } else {

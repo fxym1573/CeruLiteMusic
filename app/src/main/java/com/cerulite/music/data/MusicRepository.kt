@@ -11,7 +11,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.MutableLiveData
 import com.cerulite.music.util.AppLogger
 import java.io.File
@@ -32,7 +31,6 @@ object MusicRepository {
     private val cachedSongsRef = AtomicReference<List<Song>>(emptyList())
     private val lyricsCache = java.util.concurrent.ConcurrentHashMap<String, LyricsCacheEntry>()
     private val lrcIndexRef = AtomicReference<List<LrcIndexEntry>?>(null)
-    private val documentParentsRef = AtomicReference<Map<String, DocumentFile>>(emptyMap())
 
     private data class LyricsCacheEntry(val text: String?)
     private data class LrcIndexEntry(val id: Long, val name: String, val relative: String)
@@ -57,19 +55,41 @@ object MusicRepository {
     }
 
     private fun scanSelectedFolders(context: Context): List<Song> {
-        val folders = ScanFoldersRepository.load(context)
-        if (folders.isEmpty()) {
-            documentParentsRef.set(emptyMap())
-            return emptyList()
-        }
+        val folders = ScanFoldersRepository.loadPaths(context)
+        if (folders.isEmpty()) return emptyList()
         val result = mutableListOf<Song>()
-        val parents = mutableMapOf<String, DocumentFile>()
-        folders.forEach { folderUri ->
-            DocumentFile.fromTreeUri(context, Uri.parse(folderUri))?.let { tree ->
-                scanTree(context, tree, result, parents)
+        folders.forEach { folderPath ->
+            val root = File(folderPath)
+            if (!root.isDirectory) return@forEach
+            runCatching {
+                root.walkTopDown().filter { file ->
+                    file.isFile && file.extension.lowercase(Locale.ROOT) in AUDIO_EXTENSIONS
+                }.forEach { file ->
+                    if (isExcludedAudio(file.absolutePath)) return@forEach
+                    val name = file.name
+                    val titleFromFile = name.substringBeforeLast('.')
+                    val parsed = parseTitleArtist(titleFromFile)
+                    val uri = Uri.fromFile(file)
+                    val meta = readAudioMetadata(context, uri)
+                    AppLogger.verbose(context, "MusicRepository", "目录扫描到《$titleFromFile》路径=${file.absolutePath}")
+                    result += Song(
+                        id = file.absolutePath.hashCode().toLong(),
+                        title = meta.title.ifBlank { parsed.first }.ifBlank { "未知歌曲" },
+                        artist = meta.artist.ifBlank { parsed.second }.ifBlank { UNKNOWN_ARTIST },
+                        album = meta.album.ifBlank { UNKNOWN_ALBUM },
+                        albumId = 0L,
+                        durationMs = meta.durationMs,
+                        uri = uri.toString(),
+                        filePath = file.absolutePath,
+                        dateAdded = file.lastModified(),
+                        fileName = name,
+                        fileSize = file.length(),
+                    )
+                }
+            }.onFailure {
+                AppLogger.error(context, "MusicRepository", "目录扫描失败：$folderPath", it)
             }
         }
-        documentParentsRef.set(parents)
         return distinctByIdentity(result)
     }
 
@@ -83,39 +103,6 @@ object MusicRepository {
         return lower.contains("call recordings") ||
             lower.contains("call%20recordings") ||
             lower.contains("/recordings/call")
-    }
-
-    private fun scanTree(
-        context: Context,
-        dir: DocumentFile,
-        out: MutableList<Song>,
-        parents: MutableMap<String, DocumentFile>,
-    ) {
-        dir.listFiles().forEach { file ->
-            if (file.isDirectory) {
-                scanTree(context, file, out, parents)
-            } else if (file.isFile && file.name?.substringAfterLast('.', "")?.lowercase() in AUDIO_EXTENSIONS) {
-                if (isExcludedAudio(file.uri.toString())) return@forEach
-                parents[file.uri.toString()] = dir
-                val name = file.name ?: "未知歌曲"
-                val titleFromFile = name.substringBeforeLast('.')
-                val meta = readAudioMetadata(context, file.uri)
-                val parsed = parseTitleArtist(titleFromFile)
-                out += Song(
-                    id = file.uri.hashCode().toLong(),
-                    title = meta.title.ifBlank { parsed.first }.ifBlank { "未知歌曲" },
-                    artist = meta.artist.ifBlank { parsed.second }.ifBlank { UNKNOWN_ARTIST },
-                    album = meta.album.ifBlank { UNKNOWN_ALBUM },
-                    albumId = 0L,
-                    durationMs = meta.durationMs,
-                    uri = file.uri.toString(),
-                    filePath = "",
-                    dateAdded = file.lastModified(),
-                    fileName = name,
-                    fileSize = runCatching { file.length() }.getOrDefault(0L),
-                )
-            }
-        }
     }
 
     private fun scanFileSystem(context: Context, mediaStoreSongs: List<Song>): List<Song> {
@@ -174,7 +161,7 @@ object MusicRepository {
         AppLogger.verbose(
             context,
             "MusicRepository",
-            "开始扫描 SDK=${Build.VERSION.SDK_INT} 音频权限=$audioGranted SAF目录=${ScanFoldersRepository.load(context).size}",
+            "开始扫描 SDK=${Build.VERSION.SDK_INT} 音频权限=$audioGranted 目录=${ScanFoldersRepository.loadPaths(context).size}",
         )
         val useLegacyPath = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
         val projection = mutableListOf(
@@ -393,7 +380,6 @@ object MusicRepository {
 
         val found = readLrcFromPath(song.filePath, lrcNames, bases)
             ?: readLrcFromMediaStore(context, song.filePath, lrcNames, bases)
-            ?: readLrcFromDocument(context, song.uri, lrcNames, bases)
 
         AppLogger.verbose(
             context,
@@ -536,28 +522,6 @@ object MusicRepository {
             AppLogger.error(context, "MusicRepository", "建立歌词索引失败", e)
         }
         return result
-    }
-
-    private fun readLrcFromDocument(
-        context: Context,
-        audioUriString: String,
-        lrcNames: List<String>,
-        bases: List<String>,
-    ): String? {
-        val audioUri = Uri.parse(audioUriString)
-        if (audioUri.scheme != "content" || !audioUri.toString().contains("/document/")) return null
-        val parents = documentParentsRef.get()
-        val parent = parents[audioUriString] ?: parents[audioUri.toString()] ?: return null
-        val lrc = parent.listFiles().firstOrNull { file ->
-            file.isFile && file.name?.let { name -> isLrcCandidate(name, lrcNames, bases) } == true
-        } ?: return null
-        val text = try {
-            context.contentResolver.openInputStream(lrc.uri)?.use { decodeLrc(it.readBytes()) }
-        } catch (e: Exception) {
-            AppLogger.error(context, "MusicRepository", "读取 SAF 歌词失败：${lrc.uri}", e)
-            null
-        }
-        return text?.takeIf { it.isNotBlank() }
     }
 
     private fun decodeLrc(bytes: ByteArray): String {
