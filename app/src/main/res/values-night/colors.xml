@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#FF0F1115</color>
+    <color name="surface">#FF1C1F26</color>
+    <color name="splash_background">#FF121212</color>
+    <color name="surface_variant">#FF272B33</color>
+    <color name="text_primary">#FFF2F4F7</color>
+    <color name="text_secondary">#FF9AA1AB</color>
+    <color name="divider">#FF2E323A</color>
+</resources>

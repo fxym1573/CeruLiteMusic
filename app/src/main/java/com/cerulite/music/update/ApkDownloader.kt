@@ -1,0 +1,143 @@
+package com.cerulite.music.update
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import com.cerulite.music.util.AppLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * 下载更新 APK 到公共 Downloads/CeruLiteMusic/Update 目录，返回可授予系统安装器的 content:// Uri。
+ * - Android 10+ (API 29)：MediaStore.Downloads（分区存储）
+ * - 更低版本：普通文件 + FileProvider
+ * 对齐 ClashMeta 的 ApkDownloader，改用 HttpURLConnection。
+ */
+object ApkDownloader {
+    private const val TAG = "ApkDownloader"
+    private const val SUB_DIR = "CeruLiteMusic/Update"
+    private const val APK_MIME = "application/vnd.android.package-archive"
+    private const val USER_AGENT = "CeruLiteMusic/${com.cerulite.music.BuildConfig.VERSION_NAME}"
+
+    data class Progress(val downloaded: Long, val total: Long, val percent: Int)
+
+    suspend fun download(
+        context: Context,
+        url: String,
+        fileName: String,
+        onProgress: suspend (Progress) -> Unit,
+        isCancelled: () -> Boolean,
+    ): Uri = withContext(Dispatchers.IO) {
+        require(url.isNotBlank()) { "Empty download URL" }
+        val name = fileName.ifBlank { "cerulite-update.apk" }
+        val target = createTarget(context, name)
+        var connection: HttpURLConnection? = null
+        try {
+            target.outputStream.use { out ->
+                connection = URL(url).openConnection() as HttpURLConnection
+                connection?.apply {
+                    requestMethod = "GET"
+                    connectTimeout = 20_000
+                    readTimeout = 30_000
+                    useCaches = false
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", USER_AGENT)
+                }
+                val code = connection?.responseCode ?: throw IOException("No response")
+                if (code !in 200..299) throw IOException("HTTP $code")
+                val input = connection?.inputStream ?: throw IOException("Empty response body")
+                val total = connection?.contentLengthLong ?: -1L
+                val buffer = ByteArray(16 * 1024)
+                var downloaded = 0L
+                var lastEmit = 0L
+                input.use { stream ->
+                    while (true) {
+                        if (isCancelled()) throw CancellationException()
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        downloaded += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 100) {
+                            onProgress(progress(downloaded, total))
+                            lastEmit = now
+                        }
+                    }
+                }
+                out.flush()
+                onProgress(progress(downloaded, total))
+            }
+            finishTarget(context, target)
+            AppLogger.verbose(context.applicationContext, TAG, "downloaded $name -> ${target.uri}")
+            target.uri
+        } catch (e: CancellationException) {
+            discardTarget(context, target)
+            throw e
+        } catch (e: Exception) {
+            discardTarget(context, target)
+            throw e
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun progress(downloaded: Long, total: Long): Progress {
+        val percent = if (total > 0) (downloaded * 100 / total).toInt().coerceIn(0, 100) else -1
+        return Progress(downloaded, total, percent)
+    }
+
+    private data class Target(val uri: Uri, val outputStream: java.io.OutputStream, val mediaStore: Boolean)
+
+    private fun createTarget(context: Context, fileName: String): Target {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, APK_MIME)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$SUB_DIR")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Unable to create download entry")
+            val stream = context.contentResolver.openOutputStream(uri)
+                ?: throw IOException("Unable to open download stream")
+            return Target(uri, stream, true)
+        }
+
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), SUB_DIR)
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Unable to create $SUB_DIR directory")
+        val file = File(dir, fileName)
+        if (file.exists()) file.delete()
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return Target(uri, FileOutputStream(file), false)
+    }
+
+    private fun finishTarget(context: Context, target: Target) {
+        if (target.mediaStore && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            context.contentResolver.update(target.uri, values, null, null)
+        }
+    }
+
+    private fun discardTarget(context: Context, target: Target) {
+        try {
+            if (target.mediaStore) {
+                context.contentResolver.delete(target.uri, null, null)
+            } else {
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), SUB_DIR)
+                File(dir, target.uri.lastPathSegment ?: "cerulite-update.apk").delete()
+            }
+        } catch (e: Exception) {
+            AppLogger.verbose(context.applicationContext, TAG, "failed to discard partial download: ${e.message}")
+        }
+    }
+}

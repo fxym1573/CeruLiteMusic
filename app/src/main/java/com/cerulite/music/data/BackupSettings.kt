@@ -1,0 +1,85 @@
+package com.cerulite.music.data
+
+import android.content.Context
+import androidx.lifecycle.MutableLiveData
+
+object BackupSettings {
+    val updated = MutableLiveData(0)
+
+    const val DEFAULT_PATH = "Download/CeruLiteMusic/歌单数据备份"
+    const val INTERVAL_DAILY = 1
+    const val INTERVAL_3_DAYS = 3
+    const val INTERVAL_7_DAYS = 7
+
+    private const val PREFS_NAME = "backup_settings"
+    private const val KEY_AUTO_ENABLED = "auto_enabled"
+    private const val KEY_INTERVAL_DAYS = "interval_days"
+    private const val KEY_PATH = "path"
+    private const val KEY_LAST_AUTO = "last_auto"
+    private const val KEY_SCOPE_CUSTOM = "scope_custom"
+    private const val KEY_SCOPE_PLATFORM = "scope_platform"
+    private const val KEY_SCOPE_FAVORITES = "scope_favorites"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun isAutoEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_ENABLED, false)
+
+    fun setAutoEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_ENABLED, enabled).apply()
+        notifyUpdated()
+    }
+
+    fun intervalDays(context: Context): Int = prefs(context).getInt(KEY_INTERVAL_DAYS, INTERVAL_3_DAYS)
+
+    fun setIntervalDays(context: Context, days: Int) {
+        prefs(context).edit().putInt(KEY_INTERVAL_DAYS, days.coerceIn(1, 7)).apply()
+        notifyUpdated()
+    }
+
+    fun path(context: Context): String = prefs(context).getString(KEY_PATH, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_PATH
+
+    fun setPath(context: Context, path: String) {
+        prefs(context).edit().putString(KEY_PATH, path.trim().ifBlank { DEFAULT_PATH }).apply()
+        notifyUpdated()
+    }
+
+    fun lastAutoBackupAt(context: Context): Long = prefs(context).getLong(KEY_LAST_AUTO, 0L)
+
+    fun setLastAutoBackupAt(context: Context, timestamp: Long) {
+        prefs(context).edit().putLong(KEY_LAST_AUTO, timestamp).apply()
+        notifyUpdated()
+    }
+
+    fun scopeCustom(context: Context): Boolean = prefs(context).getBoolean(KEY_SCOPE_CUSTOM, true)
+
+    fun setScopeCustom(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCOPE_CUSTOM, enabled).apply()
+        notifyUpdated()
+    }
+
+    fun scopePlatform(context: Context): Boolean = prefs(context).getBoolean(KEY_SCOPE_PLATFORM, true)
+
+    fun setScopePlatform(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCOPE_PLATFORM, enabled).apply()
+        notifyUpdated()
+    }
+
+    fun scopeFavorites(context: Context): Boolean = prefs(context).getBoolean(KEY_SCOPE_FAVORITES, true)
+
+    fun setScopeFavorites(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCOPE_FAVORITES, enabled).apply()
+        notifyUpdated()
+    }
+
+    fun shouldAutoBackup(context: Context): Boolean {
+        if (!isAutoEnabled(context)) return false
+        val last = lastAutoBackupAt(context)
+        val intervalMs = intervalDays(context) * 24L * 60L * 60L * 1000L
+        return System.currentTimeMillis() - last >= intervalMs
+    }
+
+    private fun notifyUpdated() {
+        updated.postValue((updated.value ?: 0) + 1)
+    }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="playback_cache"
+        path="playback_cache/" />
+    <external-files-path
+        name="playback_cache_external"
+        path="playback_cache/" />
+    <root-path
+        name="root"
+        path="." />
+</paths>

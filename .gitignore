@@ -1,0 +1,33 @@
+# 本地配置（含本机 SDK 路径）
+local.properties
+
+# 抓包工具目录（含 CA 私钥、伪造证书、抓包日志）
+mitm/
+
+# WorkBuddy 工作记录
+.workbuddy/
+
+# IDE / 编辑器
+.idea/
+.kotlin/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+
+# Gradle 缓存与构建产物
+.gradle/
+build/
+app/build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 签名密钥
+*.jks
+*.keystore
+keystore.properties
+
+# 其他
+*.log

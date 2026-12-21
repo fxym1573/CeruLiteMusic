@@ -1,0 +1,608 @@
+package com.cerulite.music.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.cerulite.music.R
+import com.cerulite.music.data.JsPluginRepository
+import com.cerulite.music.data.PlayerSettings
+import com.cerulite.music.data.QualityLabel
+import com.cerulite.music.data.PluginRankBoard
+import com.cerulite.music.data.Song
+import com.cerulite.music.data.SongRegistry
+import com.cerulite.music.data.plugin.v3.V3PluginUpdateRequest
+import com.cerulite.music.data.plugin.v3.V3RuntimeState
+import com.cerulite.music.data.plugin.v3.V3SandboxManager
+import com.cerulite.music.player.DesktopLyricsAnchor
+import com.cerulite.music.player.PlayerRepository
+import com.cerulite.music.ui.components.DirectoryPickerChooser
+import com.cerulite.music.ui.components.FileAccess
+import com.cerulite.music.ui.components.MiniPlayer
+import com.cerulite.music.ui.components.PickerTarget
+import com.cerulite.music.ui.components.rememberDirectoryPickerController
+import com.cerulite.music.ui.components.PluginUpdateDialog
+import com.cerulite.music.ui.components.SongActionsDialog
+import com.cerulite.music.ui.components.rememberSongs
+import com.cerulite.music.ui.screens.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class NavItem(val icon: ImageVector, val labelRes: Int)
+private data class PlaylistTarget(
+    val pluginId: String,
+    val providerId: String,
+    val id: String,
+    val title: String,
+    val cover: String?,
+    val isRank: Boolean = false,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CeruLiteApp() {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showPlayer by remember { mutableStateOf(false) }
+    var playerOpenQueue by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var showPlaylistSquare by remember { mutableStateOf(false) }
+    var playlistTarget by remember { mutableStateOf<PlaylistTarget?>(null) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val localView = LocalView.current
+    LaunchedEffect(Unit) { PlayerSettings.getLyricMode(appContext) }
+    var searchPlatformId by remember { mutableStateOf<String?>(null) }
+    var showSourceConfig by remember { mutableStateOf(false) }
+    var showDownloadManager by remember { mutableStateOf(false) }
+    var showRanking by remember { mutableStateOf(false) }
+    var showMoreSettings by remember { mutableStateOf(false) }
+    var showPlaybackCacheSettings by remember { mutableStateOf(false) }
+    val cacheDirPicker = rememberDirectoryPickerController()
+    var configPlugin by remember { mutableStateOf<com.cerulite.music.data.JsPlugin?>(null) }
+    var showScanSettings by remember { mutableStateOf(false) }
+    var showLocalSearch by remember { mutableStateOf(false) }
+    var showSelection by remember { mutableStateOf(false) }
+    var selectionSongs by remember { mutableStateOf<List<Song>?>(null) }
+    var selectionAllowFileActions by remember { mutableStateOf(true) }
+    var showFavorites by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var showBackup by remember { mutableStateOf(false) }
+    var showCommunity by remember { mutableStateOf(false) }
+    var pendingPlaylistId by remember { mutableStateOf<Long?>(null) }
+    var actionSong by remember { mutableStateOf<Song?>(null) }
+    var pendingDownloadMismatch by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+    var downloadMismatchContinuation by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    var pendingPluginUpdate by remember { mutableStateOf<V3PluginUpdateRequest?>(null) }
+    var pluginUpdating by remember { mutableStateOf(false) }
+    val allSongsForSelection = rememberSongs()
+    val playerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        V3RuntimeState.pluginUpdateRequests.collect { request ->
+            pendingPluginUpdate = request
+        }
+    }
+
+    val navItems = listOf(
+        NavItem(Icons.Filled.Explore, R.string.tab_discover),
+        NavItem(Icons.AutoMirrored.Filled.QueueMusic, R.string.tab_playlists),
+        NavItem(Icons.Filled.LibraryMusic, R.string.tab_library),
+        NavItem(Icons.Filled.Person, R.string.tab_profile),
+    )
+
+    val playAll: (List<Song>, Int) -> Unit = { songs, index ->
+        com.cerulite.music.util.AppLogger.verbose(
+            appContext,
+            "CeruLiteApp",
+            "播放全部入口 songs=${songs.size} index=$index first=${songs.firstOrNull()?.title}",
+        )
+        PlayerRepository.playAll(songs, index)
+        showPlayer = true
+    }
+    val playOne: (Song) -> Unit = { song ->
+        com.cerulite.music.util.AppLogger.verbose(
+            appContext,
+            "CeruLiteApp",
+            "单曲播放入口 id=${song.id} title=${song.title}",
+        )
+        PlayerRepository.playOne(song)
+        showPlayer = true
+    }
+    val openPlaylist: (Long) -> Unit = { id ->
+        pendingPlaylistId = id
+        selectedTab = 1
+    }
+
+    Scaffold(
+        bottomBar = {
+            Column {
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coordinates ->
+                        val location = IntArray(2)
+                        localView.getLocationOnScreen(location)
+                        DesktopLyricsAnchor.topPx = location[1] + coordinates.positionInRoot().y.toInt()
+                    },
+                ) {
+                    MiniPlayer(
+                        onClick = { playerOpenQueue = false; showPlayer = true },
+                        onTogglePlay = { PlayerRepository.togglePlay() },
+                        onQueue = { playerOpenQueue = true; showPlayer = true },
+                    )
+                }
+                if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showSelection && configPlugin == null && playlistTarget == null) {
+                    CompactNavigationBar(
+                        items = navItems,
+                        selectedIndex = selectedTab,
+                        onSelect = { index ->
+                            selectedTab = index
+                            showPlaylistSquare = false
+                        },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.background,
+                        ),
+                        startY = 0f,
+                        endY = 900f,
+                    )
+                ),
+        ) {
+            if (playlistTarget != null) {
+                val target = playlistTarget!!
+                PlaylistDetailScreen(
+                    pluginId = target.pluginId,
+                    providerId = target.providerId,
+                    playlistId = target.id,
+                    fallbackTitle = target.title,
+                    fallbackCover = target.cover,
+                    isRank = target.isRank,
+                    onBack = { playlistTarget = null },
+                    onPlayAll = { songs, index -> playAll(songs, index) },
+                    onPlayOne = playOne,
+                    onSongMoreClick = { actionSong = it },
+                    onBatchOperate = { songs ->
+                        selectionSongs = songs
+                        selectionAllowFileActions = false
+                        showSelection = true
+                    },
+                )
+            } else if (showPlaylistSquare) {
+                PlaylistSquareScreen(
+                    onBack = { showPlaylistSquare = false },
+                    onPlaylistClick = { pluginId, providerId, id, title, cover ->
+                        playlistTarget = PlaylistTarget(pluginId, providerId, id, title, cover)
+                    },
+                )
+            } else if (showSearch) {
+                SearchScreen(
+                    onBack = { showSearch = false },
+                    onPlayAll = { songs, index ->
+                        showSearch = false
+                        playAll(songs, index)
+                    },
+                    onPlayOne = { song ->
+                        showSearch = false
+                        playOne(song)
+                    },
+                    onSongMoreClick = { actionSong = it },
+                    initialPlatformId = searchPlatformId,
+                )
+            } else if (showDownloadManager) {
+                DownloadManagerScreen(onBack = { showDownloadManager = false })
+            } else if (showRanking) {
+                RankingScreen(
+                    onBack = { showRanking = false },
+                    onBoardClick = { board ->
+                        playlistTarget = PlaylistTarget(
+                            board.pluginId,
+                            board.providerId,
+                            board.id,
+                            board.name,
+                            board.artworkUrl,
+                            isRank = true,
+                        )
+                    },
+                )
+            } else if (showPlaybackCacheSettings) {
+                PlaybackCacheSettingsScreen(
+                    onBack = { showPlaybackCacheSettings = false },
+                    onOpenDirectoryPicker = { cacheDirPicker.pick() },
+                )
+            } else if (showMoreSettings) {
+                MoreSettingsScreen(
+                    onBack = { showMoreSettings = false },
+                    onOpenPlaybackCacheSettings = { showPlaybackCacheSettings = true },
+                )
+            } else if (configPlugin != null) {
+                PluginConfigScreen(
+                    plugin = configPlugin!!,
+                    onBack = { configPlugin = null },
+                )
+            } else if (showSourceConfig) {
+                SourceConfigScreen(
+                    onBack = { showSourceConfig = false },
+                    onOpenConfig = { configPlugin = it },
+                )
+            } else if (showLocalSearch) {
+                LocalSearchScreen(
+                    onBack = { showLocalSearch = false },
+                    onPlayAll = { songs, index ->
+                        showLocalSearch = false
+                        playAll(songs, index)
+                    },
+                    onPlayOne = { song ->
+                        showLocalSearch = false
+                        playOne(song)
+                    },
+                    onSongMoreClick = { actionSong = it },
+                )
+            } else if (showCommunity) {
+                CommunityScreen(
+                    onBack = { showCommunity = false },
+                    onPlaySong = { id ->
+                        SongRegistry.find(id)?.let { playOne(it) }
+                    },
+                )
+            } else if (showBackup) {
+                BackupScreen(onBack = { showBackup = false })
+            } else if (showHistory) {
+                HistoryScreen(
+                    onBack = { showHistory = false },
+                    onPlayAll = { songs, index -> playAll(songs, index) },
+                    onPlayOne = playOne,
+                    onSongMoreClick = { actionSong = it },
+                )
+            } else if (showFavorites) {
+                FavoritesScreen(
+                    onBack = { showFavorites = false },
+                    onPlayAll = { songs, index -> playAll(songs, index) },
+                    onPlayOne = playOne,
+                    onSongMoreClick = { actionSong = it },
+                )
+            } else {
+                when (selectedTab) {
+                    0 -> DiscoverScreen(
+                        onSearchClick = { platformId ->
+                            searchPlatformId = platformId
+                            showSearch = true
+                        },
+                        onDownloadClick = { showDownloadManager = true },
+                        onRankingClick = { showRanking = true },
+                        onViewAllPlaylists = { showPlaylistSquare = true },
+                        onCommunityClick = { showCommunity = true },
+                        onPlaylistClick = { openPlaylist(it.id) },
+                        onPluginPlaylistClick = { pluginId, providerId, id, title, cover ->
+                            playlistTarget = PlaylistTarget(pluginId, providerId, id, title, cover)
+                        },
+                        onRankBoardClick = { board ->
+                            playlistTarget = PlaylistTarget(
+                                board.pluginId,
+                                board.providerId,
+                                board.id,
+                                board.name,
+                                board.artworkUrl,
+                                isRank = true,
+                            )
+                        },
+                        onPlayAll = playAll,
+                        onPlayOne = playOne,
+                        onSongMoreClick = { actionSong = it },
+                        onHistoryClick = { showHistory = true },
+                    )
+                    1 -> PlaylistsScreen(
+                        initialPlaylistId = pendingPlaylistId,
+                        onPlaylistOpened = { pendingPlaylistId = null },
+                        onPlayAll = playAll,
+                        onPlayOne = playOne,
+                        onSongMoreClick = { actionSong = it },
+                        onBatchOperate = { songs ->
+                            selectionSongs = songs
+                            selectionAllowFileActions = true
+                            showSelection = true
+                        },
+                    )
+                    2 -> LibraryScreen(
+                        onPlayAll = playAll,
+                        onPlayOne = playOne,
+                        onSongMoreClick = { actionSong = it },
+                        onScanSettingsClick = { showScanSettings = true },
+                        onSearchClick = { showLocalSearch = true },
+                        onSelectionClick = {
+                            selectionSongs = null
+                            selectionAllowFileActions = true
+                            showSelection = true
+                        },
+                    )
+                    3 -> ProfileScreen(
+                        onOpenFavorites = { showFavorites = true },
+                        onOpenLocal = { selectedTab = 2 },
+                        onOpenPlaylists = { selectedTab = 1 },
+                        onOpenHistory = { showHistory = true },
+                        onOpenBackup = { showBackup = true },
+                        onOpenSourceConfig = { showSourceConfig = true },
+                        onOpenMoreSettings = { showMoreSettings = true },
+                    )
+                }
+            }
+        }
+    }
+
+    val closePlayer: () -> Unit = {
+        scope.launch {
+            playerSheetState.hide()
+            showPlayer = false
+        }
+    }
+
+    DirectoryPickerChooser(
+        controller = cacheDirPicker,
+        target = PickerTarget.DIRECTORY,
+        initialPath = PlayerSettings.getPlaybackCachePath(appContext).ifBlank { "/storage/emulated/0" },
+    ) { result ->
+        val path = result.path ?: result.uri?.let { FileAccess.uriToPath(appContext, it) }
+        if (path != null) {
+            PlayerSettings.setPlaybackCachePath(appContext, path)
+            Toast.makeText(appContext, "缓存目录已选择，重启后生效", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(appContext, "无法识别所选目录", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    if (showScanSettings) {
+        ModalBottomSheet(
+            onDismissRequest = { showScanSettings = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+            containerColor = MaterialTheme.colorScheme.background,
+            dragHandle = null,
+        ) {
+            ScanSettingsScreen(onBack = { showScanSettings = false })
+        }
+    }
+
+
+    if (showSelection) {
+        ModalBottomSheet(
+            onDismissRequest = { showSelection = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+            containerColor = MaterialTheme.colorScheme.background,
+            dragHandle = null,
+        ) {
+            SelectionScreen(
+                songs = selectionSongs ?: allSongsForSelection,
+                allowFileActions = selectionAllowFileActions,
+                onClose = {
+                    showSelection = false
+                    selectionSongs = null
+                },
+            )
+        }
+    }
+
+    if (showPlayer) {
+        ModalBottomSheet(
+            onDismissRequest = closePlayer,
+            sheetState = playerSheetState,
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+            containerColor = Color.Transparent,
+            shape = RoundedCornerShape(0.dp),
+            dragHandle = null,
+        ) {
+            PlayerSheet(onClose = closePlayer, initiallyShowQueue = playerOpenQueue)
+        }
+    }
+
+    SongActionsDialog(
+        song = actionSong,
+        onDismiss = { actionSong = null },
+        onDownloadFormatMismatch = { requested, actual, kbps ->
+            val deferred = CompletableDeferred<Boolean>()
+            withContext(Dispatchers.Main) {
+                downloadMismatchContinuation = deferred
+                pendingDownloadMismatch = Triple(requested, actual, kbps)
+            }
+            deferred.await()
+        },
+    )
+
+    pendingDownloadMismatch?.let { (requestedQuality, actualExtension, actualKbps) ->
+        AlertDialog(
+            onDismissRequest = {
+                downloadMismatchContinuation?.complete(false)
+                downloadMismatchContinuation = null
+                pendingDownloadMismatch = null
+            },
+            title = { Text("音质格式不一致") },
+            text = {
+                Text(
+                    text = "请求音质：${QualityLabel.of(requestedQuality)}\n" +
+                        "实际返回：${formatDownloadExtensionLabel(actualExtension)}" +
+                        if (actualKbps > 0) "（约 ${actualKbps} kbps）" else "" +
+                        "\n\n是否继续下载？",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    downloadMismatchContinuation?.complete(true)
+                    downloadMismatchContinuation = null
+                    pendingDownloadMismatch = null
+                }) { Text("继续下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    downloadMismatchContinuation?.complete(false)
+                    downloadMismatchContinuation = null
+                    pendingDownloadMismatch = null
+                }) { Text("取消下载") }
+            },
+        )
+    }
+
+    pendingPluginUpdate?.let { request ->
+        val plugin = JsPluginRepository.all(appContext).firstOrNull { it.id == request.pluginId }
+        val pluginName = plugin?.name ?: "插件"
+        val currentVersion = plugin?.version?.takeIf { it.isNotBlank() } ?: "未知"
+        PluginUpdateDialog(
+            pluginName = pluginName,
+            currentVersion = currentVersion,
+            newVersion = request.version,
+            notes = request.notes,
+            updating = pluginUpdating,
+            onDismiss = {
+                // 与电脑端一致：仅在进程内去重（dispatcher 的 seenPluginUpdates），
+                // 不写持久化标记，重启 APP 后同一版本仍会再次提示。
+                pendingPluginUpdate = null
+            },
+            onUpdate = {
+                pluginUpdating = true
+                scope.launch {
+                    // 第一步：下载并覆盖插件文件。
+                    val downloadResult = runCatching {
+                        JsPluginRepository.importUrl(appContext, request.url)
+                    }
+                    val message = downloadResult.fold(
+                        onSuccess = { updated ->
+                            // 第二步：重建沙箱让新代码立即生效。新版本若依赖宿主
+                            // 尚未提供的能力会激活失败，此时文件已更新，重启即可。
+                            val reloadResult = runCatching {
+                                V3SandboxManager.destroy(request.pluginId)
+                                if (updated.enabled && updated.isV3) {
+                                    JsPluginRepository.activateV3(appContext, updated)
+                                }
+                            }
+                            val failure = reloadResult.exceptionOrNull()
+                            if (failure == null) {
+                                "插件已更新到 v${updated.version}，已重新加载"
+                            } else {
+                                "插件已更新到 v${updated.version}，但当前版本暂不兼容，重启APP后重试"
+                            }
+                        },
+                        onFailure = { "插件下载失败：${it.message ?: "未知错误"}" },
+                    )
+                    pluginUpdating = false
+                    pendingPluginUpdate = null
+                    Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CompactNavigationBar(
+    items: List<NavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surfaceContainer,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                val tint = if (selected) colors.primary else colors.onSurfaceVariant
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelect(index) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(item.labelRes),
+                        color = tint,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatDownloadExtensionLabel(extension: String): String = when (extension.lowercase()) {
+    "mp3" -> "MP3"
+    "flac" -> "FLAC"
+    "wav" -> "WAV"
+    "ape" -> "APE"
+    "m4a" -> "M4A / AAC"
+    "alac" -> "ALAC"
+    "ogg" -> "OGG"
+    "opus" -> "Opus"
+    "wma" -> "WMA"
+    "dsf", "dff" -> "DSD"
+    else -> extension.uppercase()
+}

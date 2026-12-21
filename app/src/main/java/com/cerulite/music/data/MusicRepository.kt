@@ -1,0 +1,572 @@
+package com.cerulite.music.data
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.MutableLiveData
+import com.cerulite.music.util.AppLogger
+import java.io.File
+import java.nio.charset.Charset
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+object MusicRepository {
+    private const val UNKNOWN_ARTIST = "未知歌手"
+    private const val UNKNOWN_ALBUM = "未知专辑"
+
+    val updated = MutableLiveData(0)
+    private val scanning = AtomicBoolean(false)
+    private val executor = Executors.newSingleThreadExecutor()
+
+    private val cachedSongsRef = AtomicReference<List<Song>>(emptyList())
+    private val lyricsCache = java.util.concurrent.ConcurrentHashMap<String, LyricsCacheEntry>()
+    private val lrcIndexRef = AtomicReference<List<LrcIndexEntry>?>(null)
+    private val documentParentsRef = AtomicReference<Map<String, DocumentFile>>(emptyMap())
+
+    private data class LyricsCacheEntry(val text: String?)
+    private data class LrcIndexEntry(val id: Long, val name: String, val relative: String)
+
+    fun all(): List<Song> = cachedSongsRef.get()
+
+    fun scanAsync(context: Context) {
+        if (!scanning.compareAndSet(false, true)) return
+        executor.execute {
+            try {
+                scan(context)
+            } finally {
+                scanning.set(false)
+            }
+        }
+    }
+
+    fun find(id: Long): Song? = cachedSongsRef.get().firstOrNull { it.id == id }
+
+    fun scanSelectedFoldersAsync(context: Context) {
+        scanAsync(context)
+    }
+
+    private fun scanSelectedFolders(context: Context): List<Song> {
+        val folders = ScanFoldersRepository.load(context)
+        if (folders.isEmpty()) {
+            documentParentsRef.set(emptyMap())
+            return emptyList()
+        }
+        val result = mutableListOf<Song>()
+        val parents = mutableMapOf<String, DocumentFile>()
+        folders.forEach { folderUri ->
+            DocumentFile.fromTreeUri(context, Uri.parse(folderUri))?.let { tree ->
+                scanTree(context, tree, result, parents)
+            }
+        }
+        documentParentsRef.set(parents)
+        return distinctByIdentity(result)
+    }
+
+    private val AUDIO_EXTENSIONS = setOf(
+        "mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma",
+        "ape", "dsf", "dff", "alac", "mka",
+    )
+
+    private fun isExcludedAudio(path: String): Boolean {
+        val lower = path.lowercase(Locale.ROOT)
+        return lower.contains("call recordings") ||
+            lower.contains("call%20recordings") ||
+            lower.contains("/recordings/call")
+    }
+
+    private fun scanTree(
+        context: Context,
+        dir: DocumentFile,
+        out: MutableList<Song>,
+        parents: MutableMap<String, DocumentFile>,
+    ) {
+        dir.listFiles().forEach { file ->
+            if (file.isDirectory) {
+                scanTree(context, file, out, parents)
+            } else if (file.isFile && file.name?.substringAfterLast('.', "")?.lowercase() in AUDIO_EXTENSIONS) {
+                if (isExcludedAudio(file.uri.toString())) return@forEach
+                parents[file.uri.toString()] = dir
+                val name = file.name ?: "未知歌曲"
+                val titleFromFile = name.substringBeforeLast('.')
+                val meta = readAudioMetadata(context, file.uri)
+                val parsed = parseTitleArtist(titleFromFile)
+                out += Song(
+                    id = file.uri.hashCode().toLong(),
+                    title = meta.title.ifBlank { parsed.first }.ifBlank { "未知歌曲" },
+                    artist = meta.artist.ifBlank { parsed.second }.ifBlank { UNKNOWN_ARTIST },
+                    album = meta.album.ifBlank { UNKNOWN_ALBUM },
+                    albumId = 0L,
+                    durationMs = meta.durationMs,
+                    uri = file.uri.toString(),
+                    filePath = "",
+                    dateAdded = file.lastModified(),
+                    fileName = name,
+                    fileSize = runCatching { file.length() }.getOrDefault(0L),
+                )
+            }
+        }
+    }
+
+    private fun scanFileSystem(context: Context, mediaStoreSongs: List<Song>): List<Song> {
+        val knownFiles = mediaStoreSongs.mapNotNull { song ->
+            song.filePath.takeIf { it.isNotBlank() }?.let { File(it).absolutePath.lowercase(Locale.ROOT) }
+        }.toMutableSet()
+        val root = Environment.getExternalStorageDirectory()
+        val dirs = listOf(
+            Environment.DIRECTORY_MUSIC,
+            Environment.DIRECTORY_DOWNLOADS,
+            Environment.DIRECTORY_RECORDINGS,
+        ).map { File(root, it) }
+        val result = mutableListOf<Song>()
+        dirs.forEach { dir ->
+            if (!dir.isDirectory) return@forEach
+            runCatching {
+                dir.walkTopDown().filter { file ->
+                    file.isFile && file.extension.lowercase(Locale.ROOT) in AUDIO_EXTENSIONS
+                }.forEach { file ->
+                    if (isExcludedAudio(file.absolutePath)) return@forEach
+                    val path = file.absolutePath.lowercase(Locale.ROOT)
+                    if (!knownFiles.add(path)) return@forEach
+                    val name = file.name
+                    val titleFromFile = name.substringBeforeLast('.')
+                    val parsed = parseTitleArtist(titleFromFile)
+                    val uri = android.net.Uri.fromFile(file)
+                    AppLogger.verbose(context, "MusicRepository", "文件补充扫描到《$titleFromFile》路径=${file.absolutePath}")
+                    result += Song(
+                        id = file.absolutePath.hashCode().toLong(),
+                        title = parsed.first.ifBlank { "未知歌曲" },
+                        artist = parsed.second.ifBlank { UNKNOWN_ARTIST },
+                        album = UNKNOWN_ALBUM,
+                        albumId = 0L,
+                        durationMs = 0L,
+                        uri = uri.toString(),
+                        filePath = file.absolutePath,
+                        dateAdded = file.lastModified(),
+                        fileName = name,
+                        fileSize = file.length(),
+                    )
+                }
+            }.onFailure {
+                AppLogger.error(context, "MusicRepository", "文件补充扫描失败：$dir", it)
+            }
+        }
+        return result
+    }
+
+    fun scan(context: Context): List<Song> {
+        val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        val audioGranted = ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+        AppLogger.verbose(
+            context,
+            "MusicRepository",
+            "开始扫描 SDK=${Build.VERSION.SDK_INT} 音频权限=$audioGranted SAF目录=${ScanFoldersRepository.load(context).size}",
+        )
+        val useLegacyPath = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+        val projection = mutableListOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.MediaColumns.SIZE,
+        ).apply {
+            if (useLegacyPath) {
+                add(MediaStore.Audio.Media.DATA)
+            } else {
+                add(MediaStore.MediaColumns.DISPLAY_NAME)
+                add(MediaStore.MediaColumns.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+
+        val selection = "${MediaStore.Audio.Media.DURATION} >= 0"
+        val result = mutableListOf<Song>()
+        val albumArtUri = Uri.parse("content://media/external/audio/albumart")
+        context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            null,
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+            val dataCol = if (useLegacyPath) cursor.getColumnIndex(MediaStore.Audio.Media.DATA) else -1
+            val nameCol = if (useLegacyPath) -1 else cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+            val relativeCol = if (useLegacyPath) -1 else cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val mediaUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "未知歌曲"
+                val filePath = if (useLegacyPath && dataCol >= 0) {
+                    cursor.getString(dataCol) ?: ""
+                } else {
+                    resolveMediaStorePath(cursor, nameCol, relativeCol)
+                }
+                if (isExcludedAudio(filePath)) continue
+                if (useLegacyPath && filePath.isNotBlank() && !File(filePath).isFile) {
+                    AppLogger.verbose(context, "MusicRepository", "跳过失效歌曲《$title》：$filePath")
+                    continue
+                }
+                AppLogger.verbose(
+                    context,
+                    "MusicRepository",
+                    "扫描到《$title》路径=${filePath.ifBlank { "未知" }}",
+                )
+                val storedArtist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() }
+                val storedAlbum = cursor.getString(albumCol)?.takeIf { it.isNotBlank() }
+                val storedDuration = cursor.getLong(durationCol).takeIf { it > 0L } ?: 0L
+                val meta = if (storedArtist == null || storedAlbum == null || storedDuration == 0L) {
+                    readAudioMetadata(context, mediaUri)
+                } else {
+                    AudioMetadata()
+                }
+                val songAlbumId = cursor.getLong(albumIdCol)
+                val coverUrl = if (songAlbumId > 0L) {
+                    ContentUris.withAppendedId(albumArtUri, songAlbumId).toString()
+                } else {
+                    null
+                }
+                result += Song(
+                    id = id,
+                    title = title,
+                    artist = storedArtist ?: meta.artist.ifBlank { UNKNOWN_ARTIST },
+                    album = storedAlbum ?: meta.album.ifBlank { UNKNOWN_ALBUM },
+                    albumId = songAlbumId,
+                    durationMs = storedDuration.takeIf { it > 0L } ?: meta.durationMs,
+                    uri = mediaUri.toString(),
+                    filePath = filePath,
+                    dateAdded = cursor.getLong(dateCol),
+                    fileName = filePath.substringAfterLast('/').takeIf { it.isNotBlank() }
+                        ?: if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else "",
+                    fileSize = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
+                    coverUrl = coverUrl,
+                )
+                if (result.size % 30 == 0) {
+                    cachedSongsRef.set(result.toList())
+                    updated.postValue((updated.value ?: 0) + 1)
+                }
+            }
+        }
+        val scanned = result.toList()
+        val supplemental = mutableListOf<Song>()
+        if (scanned.isEmpty()) {
+            supplemental += scanFileSystem(context, scanned)
+        }
+        supplemental += scanSelectedFolders(context)
+        lyricsCache.clear()
+        lrcIndexRef.set(null)
+        val deduped = distinctByIdentity(scanned + supplemental)
+        cachedSongsRef.set(deduped)
+        AppLogger.verbose(
+            context,
+            "MusicRepository",
+            "扫描完成，共 ${deduped.size} 首歌曲（MediaStore ${scanned.size} + 文件/目录补充 ${supplemental.size}）",
+        )
+        updated.postValue((updated.value ?: 0) + 1)
+        return deduped
+    }
+
+    private data class AudioMetadata(
+        val title: String = "",
+        val artist: String = "",
+        val album: String = "",
+        val durationMs: Long = 0L,
+    )
+
+    private fun readAudioMetadata(context: Context, uri: Uri): AudioMetadata {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            AudioMetadata(
+                title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim(),
+                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim(),
+                album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim(),
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L,
+            )
+        } catch (_: Exception) {
+            AudioMetadata()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun parseTitleArtist(raw: String): Pair<String, String> {
+        val separators = listOf(" - ", " – ", " — ")
+        for (sep in separators) {
+            val parts = raw.split(sep, limit = 2)
+            if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                return parts[1].trim() to parts[0].trim()
+            }
+        }
+        val dash = raw.indexOf('-')
+        if (dash > 0 && dash < raw.length - 1) {
+            val left = raw.substring(0, dash).trim()
+            val right = raw.substring(dash + 1).trim()
+            if (left.isNotBlank() && right.isNotBlank()) return right to left
+        }
+        return raw.trim() to ""
+    }
+
+    private fun mergeLocalSongs(existing: List<Song>, incoming: List<Song>): List<Song> {
+        val result = linkedMapOf<String, Song>()
+        (existing + incoming).forEach { song ->
+            val key = localFileIdentity(song)
+            val current = result[key]
+            if (current == null || metadataScore(song) > metadataScore(current)) result[key] = song
+        }
+        return result.values.toList()
+    }
+
+    private fun metadataScore(song: Song): Int =
+        (if (song.artist.isNotBlank() && song.artist != UNKNOWN_ARTIST) 4 else 0) +
+            (if (song.album.isNotBlank() && song.album != UNKNOWN_ALBUM) 4 else 0) +
+            (if (song.durationMs > 0L) 2 else 0) +
+            (if (song.filePath.isNotBlank()) 1 else 0) +
+            (if (song.fileSize > 0L) 1 else 0)
+
+    private fun distinctByIdentity(songs: List<Song>): List<Song> {
+        val seen = mutableSetOf<String>()
+        return songs.filter { seen.add(localFileIdentity(it)) }
+    }
+
+    private fun sameLocalFile(left: Song, right: Song): Boolean =
+        localFileIdentity(left) == localFileIdentity(right)
+
+    private fun localFileIdentity(song: Song): String {
+        val name = song.fileName.ifBlank { song.title }
+            .trim()
+            .lowercase(Locale.ROOT)
+        if (name.isNotBlank()) {
+            val size = if (song.fileSize > 0L) song.fileSize.toString() else "unknown"
+            return "name:$name|size:$size"
+        }
+        if (song.filePath.isNotBlank()) {
+            return "path:" + File(song.filePath).absolutePath.lowercase(Locale.ROOT)
+        }
+        return "uri:" + song.uri.lowercase(Locale.ROOT) + "|id:" + song.id
+    }
+
+    fun coverBytes(context: Context, song: Song): ByteArray? =
+        EmbeddedTagReader.read(context, song).cover
+
+    fun lyrics(context: Context, song: Song): String? =
+        EmbeddedTagReader.read(context, song).lyrics?.takeIf { it.isNotBlank() }
+            ?: sideCarLyrics(context, song)
+
+    fun sideCarLyrics(context: Context, song: Song): String? {
+        val cacheKey = localFileIdentity(song)
+        lyricsCache[cacheKey]?.let { return it.text }
+        val audioName = queryDisplayName(context, Uri.parse(song.uri))
+            ?: song.filePath.substringAfterLast('/').takeIf { it.isNotBlank() }
+            ?: song.title
+        val audioBase = audioName.substringBeforeLast('.', audioName)
+        val titleBase = song.title.substringBeforeLast('.', song.title)
+        val bases = listOf(audioBase, titleBase).filter { it.isNotBlank() }.distinct()
+        val lrcNames = bases.flatMap { base ->
+            listOf("$base.lrc", "$base.LRC", "${base.uppercase()}.lrc")
+        }.distinct()
+
+        val found = readLrcFromPath(song.filePath, lrcNames, bases)
+            ?: readLrcFromMediaStore(context, song.filePath, lrcNames, bases)
+            ?: readLrcFromDocument(context, song.uri, lrcNames, bases)
+
+        AppLogger.verbose(
+            context,
+            "MusicRepository",
+            "查找《${song.title}》同名歌词：${if (found.isNullOrBlank()) "失败，未找到 $lrcNames" else "成功(${found.length} 字符，${audioName})"}",
+        )
+        lyricsCache[cacheKey] = LyricsCacheEntry(found)
+        return found
+    }
+
+    private fun isLrcCandidate(name: String, lrcNames: List<String>, bases: List<String>): Boolean {
+        if (!name.endsWith(".lrc", ignoreCase = true)) return false
+        if (lrcNames.any { it.equals(name, ignoreCase = true) }) return true
+        val base = name.substringBeforeLast('.', name)
+        if (base.isBlank()) return false
+        return bases.any { candidate ->
+            candidate.isNotBlank() &&
+                (base.startsWith(candidate, ignoreCase = true) || candidate.startsWith(base, ignoreCase = true))
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveMediaStorePath(
+        cursor: android.database.Cursor,
+        nameCol: Int,
+        relativeCol: Int,
+    ): String {
+        if (nameCol < 0) return ""
+        val displayName = cursor.getString(nameCol)?.takeIf { it.isNotBlank() } ?: return ""
+        val relativePath = if (relativeCol >= 0) {
+            cursor.getString(relativeCol)?.trim()?.trim('/').orEmpty()
+        } else {
+            ""
+        }
+        val root = Environment.getExternalStorageDirectory()
+        val candidates = mutableListOf<File>()
+        if (relativePath.isNotBlank()) {
+            candidates += File(root, "$relativePath/$displayName")
+        }
+        listOf(
+            Environment.DIRECTORY_MUSIC,
+            Environment.DIRECTORY_DOWNLOADS,
+            Environment.DIRECTORY_RECORDINGS,
+        ).forEach { dir ->
+            candidates += File(File(root, dir), displayName)
+        }
+        return candidates.firstOrNull { it.isFile }?.absolutePath ?: ""
+    }
+
+    private fun queryDisplayName(context: Context, uri: Uri): String? {
+        if (uri.scheme != "content") return null
+        return try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            }
+        } catch (e: Exception) {
+            AppLogger.error(context, "MusicRepository", "查询文件名失败：$uri", e)
+            null
+        }
+    }
+
+    private fun readLrcFromPath(audioPath: String, lrcNames: List<String>, bases: List<String>): String? {
+        if (audioPath.isBlank()) return null
+        val parent = File(audioPath).parentFile ?: return null
+        val candidates = lrcNames.map { File(parent, it) }
+        val target = candidates.firstOrNull { it.isFile }
+            ?: parent.listFiles()?.firstOrNull { file ->
+                file.isFile && isLrcCandidate(file.name, lrcNames, bases)
+            }
+            ?: return null
+        return decodeLrc(target.readBytes()).takeIf { it.isNotBlank() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readLrcFromMediaStore(
+        context: Context,
+        audioPath: String,
+        lrcNames: List<String>,
+        bases: List<String>,
+    ): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val root = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        val expectedRelative = if (audioPath.isNotBlank()) {
+            File(audioPath).parent?.removePrefix(root)?.trim('/')
+        } else {
+            null
+        }
+        val filesUri = MediaStore.Files.getContentUri("external")
+        val index = lrcIndexRef.get() ?: buildLrcIndex(context, filesUri).also { lrcIndexRef.set(it) }
+        for (entry in index) {
+            if (!isLrcCandidate(entry.name, lrcNames, bases)) continue
+            if (expectedRelative != null && entry.relative.isNotBlank() &&
+                !entry.relative.equals(expectedRelative, ignoreCase = true)
+            ) continue
+            val uri = ContentUris.withAppendedId(filesUri, entry.id)
+            val text = try {
+                context.contentResolver.openInputStream(uri)?.use { decodeLrc(it.readBytes()) }
+            } catch (e: Exception) {
+                AppLogger.error(context, "MusicRepository", "读取歌词失败：$uri", e)
+                null
+            }
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildLrcIndex(context: Context, filesUri: Uri): List<LrcIndexEntry> {
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+        )
+        val result = mutableListOf<LrcIndexEntry>()
+        try {
+            context.contentResolver.query(
+                filesUri,
+                projection,
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf("%.lrc"),
+                null,
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndex(MediaStore.Files.FileColumns._ID)
+                val nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                val relativeCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                if (idCol < 0) return@use
+                while (cursor.moveToNext()) {
+                    val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
+                    if (!name.endsWith(".lrc", ignoreCase = true)) continue
+                    val relative = if (relativeCol >= 0) {
+                        cursor.getString(relativeCol)?.trim()?.trim('/').orEmpty()
+                    } else {
+                        ""
+                    }
+                    result += LrcIndexEntry(cursor.getLong(idCol), name, relative)
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.error(context, "MusicRepository", "建立歌词索引失败", e)
+        }
+        return result
+    }
+
+    private fun readLrcFromDocument(
+        context: Context,
+        audioUriString: String,
+        lrcNames: List<String>,
+        bases: List<String>,
+    ): String? {
+        val audioUri = Uri.parse(audioUriString)
+        if (audioUri.scheme != "content" || !audioUri.toString().contains("/document/")) return null
+        val parents = documentParentsRef.get()
+        val parent = parents[audioUriString] ?: parents[audioUri.toString()] ?: return null
+        val lrc = parent.listFiles().firstOrNull { file ->
+            file.isFile && file.name?.let { name -> isLrcCandidate(name, lrcNames, bases) } == true
+        } ?: return null
+        val text = try {
+            context.contentResolver.openInputStream(lrc.uri)?.use { decodeLrc(it.readBytes()) }
+        } catch (e: Exception) {
+            AppLogger.error(context, "MusicRepository", "读取 SAF 歌词失败：${lrc.uri}", e)
+            null
+        }
+        return text?.takeIf { it.isNotBlank() }
+    }
+
+    private fun decodeLrc(bytes: ByteArray): String {
+        val utf8 = String(bytes, Charsets.UTF_8)
+        if (!utf8.contains('\uFFFD')) return utf8.trimStart('\uFEFF')
+        return try {
+            String(bytes, Charset.forName("GBK")).trimStart('\uFEFF')
+        } catch (_: Exception) {
+            utf8.trimStart('\uFEFF')
+        }
+    }
+}

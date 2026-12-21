@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#FF03DE6D</color>
+    <color name="brand_dark">#FF00B85A</color>
+    <color name="brand_light">#FF5CF09E</color>
+    <color name="brand_dark_variant">#FF009E4D</color>
+    <color name="background">#FFF6F8FA</color>
+    <color name="surface">#FFFFFFFF</color>
+    <color name="splash_background">#FFFFFFFF</color>
+    <color name="surface_variant">#FFF0F2F5</color>
+    <color name="text_primary">#FF1C1E21</color>
+    <color name="text_secondary">#FF7A7F87</color>
+    <color name="divider">#FFE8EAED</color>
+    <color name="overlay">#66000000</color>
+
+    <!-- 保留旧引用，逐步迁移 -->
+    <color name="purple_200">@color/brand_light</color>
+    <color name="purple_500">@color/brand</color>
+    <color name="purple_700">@color/brand_dark</color>
+    <color name="teal_200">@color/brand_light</color>
+    <color name="teal_700">@color/brand_dark</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>
