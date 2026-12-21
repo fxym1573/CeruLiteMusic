@@ -9,6 +9,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * 检查 GitHub Releases 是否有更新版本（对齐 ClashMeta 的 UpdateChecker，改用 HttpURLConnection）。
@@ -26,6 +29,7 @@ object UpdateChecker {
         val tag: String,
         val version: String,
         val url: String,
+        val publishedAt: String,
         val body: String,
         val changes: String,
         val downloadUrl: String,
@@ -58,11 +62,13 @@ object UpdateChecker {
             val cleaned = cleanBody(rawBody)
             val changes = extractChanges(rawBody).ifBlank { cleaned }
             val apk = pickApk(json.optJSONArray("assets"))
+            val publishedAt = formatPublishedAt(json.optString("published_at").orEmpty())
 
             Result(
                 tag = tag,
                 version = tag.removePrefix("v").removePrefix("V"),
                 url = json.optString("html_url").orEmpty(),
+                publishedAt = publishedAt,
                 body = cleaned,
                 changes = changes,
                 downloadUrl = apk?.first.orEmpty(),
@@ -89,6 +95,24 @@ object UpdateChecker {
             if (rv < lv) return false
         }
         return false
+    }
+
+    /**
+     * 把 GitHub 的 ISO 8601 发布时间（如 2025-01-15T10:30:00Z）格式化为 yyyy-MM-dd HH:mm。
+     * 用本地时区展示；解析失败时退回原始字符串，避免显示成版本号或空白。
+     */
+    private fun formatPublishedAt(raw: String): String {
+        if (raw.isBlank()) return "未知"
+        return try {
+            val normalized = if (raw.length >= 20) raw.substring(0, 19) + "Z" else raw
+            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val date = parser.parse(normalized) ?: return raw
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(date)
+        } catch (e: Exception) {
+            raw
+        }
     }
 
     /** 去掉 GitHub 自动生成的 "**Full Changelog**: <url>" 行。 */
