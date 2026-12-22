@@ -19,7 +19,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,7 +38,9 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
@@ -50,19 +55,32 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.cerulite.music.R
 import com.cerulite.music.data.JsPlugin
 import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.data.PluginSourceType
+import com.cerulite.music.data.SourceProviderStore
+import com.cerulite.music.data.SourceUpdateSettings
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.ui.theme.DialogGray
@@ -103,7 +121,20 @@ fun SourceConfigScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showPreferredSourceDialog by remember { mutableStateOf(false) }
+    var detailPlugin by remember { mutableStateOf<JsPlugin?>(null) }
+    var probeRevision by remember { mutableIntStateOf(0) }
+    var pendingUpdates by remember { mutableStateOf(SourceUpdateSettings.getPending(context)) }
+    var lastCheckTime by remember { mutableLongStateOf(SourceUpdateSettings.lastCheckTime(context)) }
     val scope = rememberCoroutineScope()
+    // 进入音源管理页时按「自动检查间隔」检查网络音源更新；发现更新后先询问用户。
+    LaunchedEffect(Unit) {
+        if (SourceUpdateSettings.shouldAutoCheck(context)) {
+            val result = SourceUpdateSettings.checkUpdates(context)
+            lastCheckTime = SourceUpdateSettings.lastCheckTime(context)
+            pendingUpdates = SourceUpdateSettings.getPending(context)
+            if (result.pendingCount > 0) showSettingsDialog = true
+        }
+    }
     val pluginVersion by JsPluginRepository.updated.observeAsState(0)
     // 本地可变列表用于拖拽排序；仓库顺序变化时重新装载。
     val plugins = remember { mutableStateListOf<JsPlugin>() }
@@ -155,6 +186,46 @@ fun SourceConfigScreen(
             logTag = "SourceConfigScreen",
             logMessage = context.getString(R.string.source_plugin_import_local_error),
         ) { JsPluginRepository.importCode(context, code, origin) }
+    }
+
+    /** 刷新单个音源配置：网络音源重新下载，本地音源重读文件，保持启用状态与排序。 */
+    fun refreshPlugin(plugin: JsPlugin) {
+        scope.launch {
+            try {
+                val beforeOrder = JsPluginRepository.all(context).map { it.id }
+                val wasEnabled = plugin.enabled
+                if (SourceUpdateSettings.isNetworkOrigin(plugin.origin)) {
+                    JsPluginRepository.importUrlResult(context, plugin.origin, plugin.sourceType)
+                } else {
+                    val file = File(context.filesDir, "js_plugins").resolve(plugin.fileName)
+                    if (!file.exists()) throw IllegalStateException("未找到本地音源文件")
+                    JsPluginRepository.importCode(
+                        context,
+                        file.readText(Charsets.UTF_8),
+                        plugin.origin,
+                        plugin.sourceType,
+                    )
+                }
+                if (!wasEnabled) JsPluginRepository.setEnabled(context, plugin.id, false)
+                JsPluginRepository.reorder(context, beforeOrder)
+                // 配置重新加载后，旧的线路检测结果失效，恢复为未检测灰点
+                val refreshed = JsPluginRepository.all(context).firstOrNull { it.id == plugin.id }
+                refreshed?.sources?.forEach { providerId ->
+                    SourceProviderStore.setProbeStatus(context, plugin.id, providerId, SourceProviderStore.PROBE_NONE)
+                    SourceProviderStore.setProbeDetail(context, plugin.id, providerId, "")
+                }
+                SourceProviderStore.noteProbe(context, plugin.id, 0L)
+                probeRevision += 1
+                Toast.makeText(context, R.string.source_refresh_success, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                AppLogger.error(context.applicationContext, "SourceConfigScreen", "刷新音源配置失败：${plugin.name}", e)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.source_refresh_failed, e.message.orEmpty()),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     val localPicker = rememberDirectoryPickerController()
@@ -356,19 +427,24 @@ fun SourceConfigScreen(
                     )
                 }
             } else {
-                plugins.forEach { plugin ->
+                // 「优先播放源」只标记列表中第一个启用的插件，与播放/搜索的实际优先级一致
+                val priorityPluginId = plugins.firstOrNull { it.enabled }?.id
+                plugins.forEachIndexed { index, plugin ->
                     key(plugin.id) {
                         JsPluginCard(
                             plugin = plugin,
                             dimmed = draggingId != null && draggingId != plugin.id,
+                            isPriority = plugin.id == priorityPluginId,
+                            probeRevision = probeRevision,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < plugins.lastIndex,
                             onToggle = { JsPluginRepository.setEnabled(context, plugin.id, it) },
                             onRemove = {
                                 JsPluginRepository.remove(context, plugin.id)
                                 Toast.makeText(context, context.getString(R.string.source_plugin_removed), Toast.LENGTH_SHORT).show()
                             },
-                            onTest = {
-                                Toast.makeText(context, context.getString(R.string.source_test_in_search), Toast.LENGTH_SHORT).show()
-                            },
+                            onDetail = { detailPlugin = plugin },
+                            onRefresh = { refreshPlugin(plugin) },
                             onDragStart = { draggingId = plugin.id },
                             onMove = { direction ->
                                 // 按当前 id 实时定位，避免拖动后索引失效。
@@ -377,6 +453,7 @@ fun SourceConfigScreen(
                                 if (current >= 0 && target in plugins.indices) {
                                     val moved = plugins.removeAt(current)
                                     plugins.add(target, moved)
+                                    JsPluginRepository.reorder(context, plugins.map { it.id })
                                 }
                             },
                             onDragEnd = {
@@ -457,8 +534,26 @@ fun SourceConfigScreen(
         }
     }
 
+    detailPlugin?.let { current ->
+        val cardIndex = plugins.indexOfFirst { it.id == current.id }
+        PluginDetailDialog(
+            plugin = plugins.getOrNull(cardIndex) ?: current,
+            onDismiss = { detailPlugin = null },
+            onRefresh = { refreshPlugin(current) },
+            onProviderChanged = {
+                probeRevision += 1
+                if (cardIndex >= 0) plugins[cardIndex] = plugins[cardIndex].copy()
+            },
+        )
+    }
     if (showSettingsDialog) {
-        SourceSettingsDialog(onDismiss = { showSettingsDialog = false })
+        SourceSettingsDialog(
+            pendingUpdates = pendingUpdates,
+            lastCheckTime = lastCheckTime,
+            onPendingChange = { pendingUpdates = it },
+            onLastCheckChange = { lastCheckTime = it },
+            onDismiss = { showSettingsDialog = false },
+        )
     }
     if (showImportDialog) {
         NetworkImportDialog(
@@ -495,21 +590,39 @@ fun SourceConfigScreen(
 private fun JsPluginCard(
     plugin: JsPlugin,
     dimmed: Boolean = false,
+    isPriority: Boolean = false,
+    probeRevision: Int = 0,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
     onToggle: (Boolean) -> Unit,
     onRemove: () -> Unit,
-    onTest: () -> Unit,
+    onDetail: () -> Unit,
+    onRefresh: () -> Unit,
     onDragStart: () -> Unit = {},
     onMove: (Int) -> Unit = {},
     onDragEnd: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
     // 拖拽累计纵向位移，每跨过一格高度就通知父层交换相邻项。
     var dragAccum by remember { mutableFloatStateOf(0f) }
     val stepPx = with(LocalDensity.current) { 64.dp.toPx() }
     val undeclared = stringResource(R.string.source_undeclared)
-    val sourceNames = plugin.sourceLabels.ifEmpty { plugin.sources }.ifEmpty { listOf(undeclared) }
-    val enabledCount = if (plugin.enabled) sourceNames.size else 0
+    val chipEntries = remember(plugin, probeRevision, undeclared) {
+        val labels = plugin.sourceLabels
+        val sources = plugin.sources
+        val list = if (labels.isNotEmpty()) {
+            labels.mapIndexed { i, name -> (sources.getOrNull(i) ?: name) to name }
+        } else {
+            sources.map { it to it }
+        }
+        list.filter { (id, name) -> isDisplayProvider(id, name) }.distinctBy { it.first }
+            .ifEmpty { listOf(undeclared to undeclared) }
+    }
+    val enabledCount = if (!plugin.enabled) 0
+    else if (plugin.sources.isNotEmpty()) plugin.sources.count { isDisplayProvider(it, it) && SourceProviderStore.isProviderEnabled(context, plugin.id, it) }
+    else chipEntries.size
 
     // 复刻青听音乐「已安装音源」卡片：浅蓝→浅青绿渐变背景 + 顶部小标签 + 拼图图标 + 状态行 + 音源标签
     Card(
@@ -614,7 +727,7 @@ private fun JsPluginCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (plugin.enabled) {
+                        if (plugin.enabled && isPriority) {
                             Spacer(Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
@@ -649,7 +762,7 @@ private fun JsPluginCard(
                             maxLines = 1,
                         )
                         Text(
-                            text = " · ${plugin.version} · $enabledCount/${sourceNames.size} 个启用",
+                            text = " · ${plugin.version} · $enabledCount/${chipEntries.size} 个启用",
                             fontSize = 11.sp,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -668,18 +781,65 @@ private fun JsPluginCard(
                     IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(26.dp)) {
                         Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.source_more), tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        modifier = Modifier.widthIn(min = 172.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = Color.White,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 8.dp,
+                    ) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.source_test_search)) },
-                            leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                            text = { Text(stringResource(R.string.source_menu_detail), fontSize = 14.sp, color = SettingsText) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Tune, contentDescription = null, tint = ImportBlue, modifier = Modifier.size(18.dp))
+                            },
                             onClick = {
                                 menuExpanded = false
-                                onTest()
+                                onDetail()
+                            },
+                        )
+                        HorizontalDivider(color = SettingsDivider)
+                        DropdownMenuItem(
+                            enabled = canMoveUp,
+                            text = { Text(stringResource(R.string.source_menu_move_up), fontSize = 14.sp, color = SettingsText) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.ArrowUpward, contentDescription = null, tint = Color(0xFF8A9099), modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onMove(-1)
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.source_uninstall_plugin)) },
-                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                            enabled = canMoveDown,
+                            text = { Text(stringResource(R.string.source_menu_move_down), fontSize = 14.sp, color = SettingsText) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Color(0xFF8A9099), modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onMove(1)
+                            },
+                        )
+                        HorizontalDivider(color = SettingsDivider)
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.source_menu_refresh), fontSize = 14.sp, color = SettingsText) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = SettingsGreen, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onRefresh()
+                            },
+                        )
+                        HorizontalDivider(color = SettingsDivider)
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.source_menu_delete), fontSize = 14.sp, color = Color(0xFFE5484D)) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Delete, contentDescription = null, tint = Color(0xFFE5484D), modifier = Modifier.size(18.dp))
+                            },
                             onClick = {
                                 menuExpanded = false
                                 onRemove()
@@ -695,8 +855,9 @@ private fun JsPluginCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                sourceNames.forEach { name ->
-                    SourceDotChip(name = name)
+                chipEntries.forEach { (providerId, name) ->
+                    val status = SourceProviderStore.probeStatus(context, plugin.id, providerId)
+                    SourceDotChip(name = name, dotColor = probeDotColor(status))
                 }
             }
         }
@@ -704,7 +865,7 @@ private fun JsPluginCard(
 }
 
 @Composable
-private fun SourceDotChip(name: String) {
+private fun SourceDotChip(name: String, dotColor: Color = Color(0xFFB7BAC2)) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.widthIn(max = 104.dp),
@@ -713,7 +874,7 @@ private fun SourceDotChip(name: String) {
             modifier = Modifier
                 .size(5.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFB7BAC2)),
+                .background(dotColor),
         )
         Spacer(Modifier.width(4.dp))
         Text(
@@ -805,11 +966,52 @@ private fun FeatureExplanation(item: FeatureItemData) {
     }
 }
 
+private val SettingsGreen = Color(0xFF35B85A)
+private val SettingsOptionBg = Color(0xFFF3F4F6)
+private val SettingsDivider = Color(0xFFE3E8E5)
+private val SettingsText = Color(0xFF1F2329)
+private val SettingsTextSub = Color(0xFF8A9099)
+
+/** 聚合（mix）只用于内部混源搜索，不在平台状态列表与卡片中展示。 */
+private fun isDisplayProvider(id: String, name: String): Boolean =
+    id.isNotBlank() && id != "mix" && name != "聚合"
+
+private fun probeDotColor(status: Int): Color = when (status) {
+    SourceProviderStore.PROBE_OK -> Color(0xFF22C55E)
+    SourceProviderStore.PROBE_FAIL -> Color(0xFFE5484D)
+    SourceProviderStore.PROBE_PROBING -> Color(0xFF4C6EF5)
+    SourceProviderStore.PROBE_TIMEOUT -> DotOrange
+    else -> Color(0xFFB7BAC2)
+}
+
+private fun formatSourceCheckTime(ms: Long): String {
+    if (ms <= 0L) return "从未检查"
+    val now = java.util.Calendar.getInstance()
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+    val sameDay = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) &&
+        now.get(java.util.Calendar.DAY_OF_YEAR) == then.get(java.util.Calendar.DAY_OF_YEAR)
+    if (sameDay) return "今天 $time"
+    val yesterday = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+    val yesterdaySame = yesterday.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) &&
+        yesterday.get(java.util.Calendar.DAY_OF_YEAR) == then.get(java.util.Calendar.DAY_OF_YEAR)
+    return if (yesterdaySame) "昨天 $time" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(ms))
+}
+
 @Composable
-private fun SourceSettingsDialog(onDismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    var autoCheck by remember { mutableStateOf(true) }
-    var selectedInterval by remember { mutableIntStateOf(3) }
+private fun SourceSettingsDialog(
+    pendingUpdates: List<SourceUpdateSettings.PendingUpdate>,
+    lastCheckTime: Long,
+    onPendingChange: (List<SourceUpdateSettings.PendingUpdate>) -> Unit,
+    onLastCheckChange: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var autoCheck by remember { mutableStateOf(SourceUpdateSettings.isAutoCheckEnabled(context)) }
+    var selectedInterval by remember { mutableIntStateOf(SourceUpdateSettings.intervalIndex(context)) }
+    var checking by remember { mutableStateOf(false) }
+    var busyPluginId by remember { mutableStateOf<String?>(null) }
     val intervals = listOf(
         R.string.source_interval_each,
         R.string.source_interval_1h,
@@ -818,14 +1020,65 @@ private fun SourceSettingsDialog(onDismiss: () -> Unit) {
         R.string.source_interval_12h,
         R.string.source_interval_24h,
     )
+    val intervalRows = listOf(intervals.take(3), intervals.drop(3))
+
+    fun refreshFromStore() {
+        onPendingChange(SourceUpdateSettings.getPending(context))
+        onLastCheckChange(SourceUpdateSettings.lastCheckTime(context))
+    }
+
+    fun runCheck() {
+        if (checking) return
+        scope.launch {
+            checking = true
+            try {
+                val result = SourceUpdateSettings.checkUpdates(context)
+                refreshFromStore()
+                val msg = when {
+                    result.pendingCount > 0 -> context.getString(R.string.source_update_found, result.pendingCount)
+                    result.failureCount > 0 -> context.getString(R.string.source_check_failed)
+                    else -> context.getString(R.string.source_no_update)
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, context.getString(R.string.source_check_failed), Toast.LENGTH_SHORT).show()
+            } finally {
+                checking = false
+            }
+        }
+    }
+
+    fun applyUpdate(item: SourceUpdateSettings.PendingUpdate) {
+        scope.launch {
+            busyPluginId = item.pluginId
+            try {
+                SourceUpdateSettings.applyUpdate(context, item)
+                refreshFromStore()
+                Toast.makeText(context, context.getString(R.string.source_update_success, item.name), Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, context.getString(R.string.source_update_failed, e.message.orEmpty()), Toast.LENGTH_SHORT).show()
+            } finally {
+                busyPluginId = null
+            }
+        }
+    }
+
+    fun ignoreUpdate(item: SourceUpdateSettings.PendingUpdate) {
+        SourceUpdateSettings.ignoreUpdate(context, item)
+        refreshFromStore()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DialogGray,
+        containerColor = Color.White,
         shape = RoundedCornerShape(20.dp),
         title = null,
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -838,70 +1091,143 @@ private fun SourceSettingsDialog(onDismiss: () -> Unit) {
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.source_settings_title), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-                        Text(stringResource(R.string.source_settings_desc), fontSize = 11.sp, color = colors.onSurfaceVariant)
+                        Text(stringResource(R.string.source_settings_title), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = SettingsText)
+                        Text(stringResource(R.string.source_settings_desc), fontSize = 11.sp, color = SettingsTextSub)
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel), tint = colors.onSurfaceVariant)
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel), tint = SettingsText)
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
-                Text(stringResource(R.string.source_update_check), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                Spacer(Modifier.height(18.dp))
+                Text(stringResource(R.string.source_update_check), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SettingsText)
                 Spacer(Modifier.height(8.dp))
-                Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F6F8))) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.source_auto_check), fontSize = 14.sp, color = colors.onSurface)
+                            Text(stringResource(R.string.source_auto_check), fontSize = 14.sp, color = SettingsText)
                             Spacer(Modifier.height(4.dp))
-                            Text(stringResource(R.string.source_auto_check_desc), fontSize = 11.sp, color = colors.onSurfaceVariant)
+                            Text(stringResource(R.string.source_auto_check_desc), fontSize = 11.sp, lineHeight = 16.sp, color = SettingsTextSub)
                         }
+                        Spacer(Modifier.width(8.dp))
                         Switch(
                             checked = autoCheck,
-                            onCheckedChange = { autoCheck = it },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PluginGreen),
+                            onCheckedChange = {
+                                autoCheck = it
+                                SourceUpdateSettings.setAutoCheckEnabled(context, it)
+                            },
+                            modifier = Modifier.scale(0.85f),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = SettingsGreen,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = Color(0xFFD8DDE3),
+                            ),
                         )
                     }
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.source_check_interval), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-                Text(stringResource(R.string.source_check_interval_desc), fontSize = 11.sp, color = colors.onSurfaceVariant)
+                Text(stringResource(R.string.source_check_interval), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SettingsText)
+                Text(stringResource(R.string.source_check_interval_desc), fontSize = 11.sp, color = SettingsTextSub)
                 Spacer(Modifier.height(10.dp))
-                intervals.forEachIndexed { index, res ->
-                    val selected = index == selectedInterval
-                    Box(
-                        modifier = Modifier
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) PluginGreen else colors.surface)
-                            .clickable { selectedInterval = index }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            stringResource(res),
-                            fontSize = 12.sp,
-                            color = if (selected) Color.White else colors.onSurfaceVariant,
-                        )
+                intervalRows.forEach { row ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { res ->
+                            val index = intervals.indexOf(res)
+                            val selected = index == selectedInterval
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) SettingsGreen else SettingsOptionBg)
+                                    .clickable {
+                                        selectedInterval = index
+                                        SourceUpdateSettings.setIntervalIndex(context, index)
+                                    }
+                                    .padding(vertical = 11.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    stringResource(res),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    color = if (selected) Color.White else Color(0xFF5A6068),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
-
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = colors.outlineVariant)
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, tint = PluginGreen, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = SettingsDivider)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !checking) { runCheck() }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, tint = SettingsGreen, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.source_check_now), fontSize = 13.sp, color = colors.onSurface)
-                        Text(stringResource(R.string.source_last_check), fontSize = 10.sp, color = colors.onSurfaceVariant)
+                        Text(
+                            if (checking) stringResource(R.string.source_checking) else stringResource(R.string.source_check_now),
+                            fontSize = 13.sp,
+                            color = SettingsText,
+                        )
+                        Text(
+                            stringResource(R.string.source_last_check, formatSourceCheckTime(lastCheckTime)),
+                            fontSize = 10.sp,
+                            color = SettingsTextSub,
+                        )
                     }
-                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant)
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = SettingsTextSub)
                 }
-                HorizontalDivider(color = colors.outlineVariant)
+                HorizontalDivider(color = SettingsDivider)
                 Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.source_no_pending), fontSize = 12.sp, color = colors.onSurfaceVariant)
-                Text(stringResource(R.string.source_local_not_checked), fontSize = 11.sp, color = colors.onSurfaceVariant)
+                if (pendingUpdates.isEmpty()) {
+                    Text(stringResource(R.string.source_no_pending), fontSize = 12.sp, color = SettingsTextSub)
+                } else {
+                    Text(stringResource(R.string.source_pending_updates), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SettingsText)
+                    Spacer(Modifier.height(6.dp))
+                    pendingUpdates.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.name, fontSize = 12.sp, color = SettingsText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${item.currentVersion} → ${item.newVersion}", fontSize = 11.sp, color = SettingsTextSub)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (busyPluginId == item.pluginId) SettingsOptionBg else SettingsGreen)
+                                    .clickable(enabled = busyPluginId == null) { applyUpdate(item) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(stringResource(R.string.source_update_action), fontSize = 11.sp, color = Color.White)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SettingsOptionBg)
+                                    .clickable(enabled = busyPluginId == null) { ignoreUpdate(item) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(stringResource(R.string.source_ignore_action), fontSize = 11.sp, color = Color(0xFF5A6068))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(R.string.source_local_not_checked), fontSize = 11.sp, color = SettingsTextSub)
             }
         },
         confirmButton = {},
@@ -1004,4 +1330,315 @@ private fun NetworkImportDialog(
             }
         },
     )
+}
+
+@Composable
+private fun PluginDetailDialog(
+    plugin: JsPlugin,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onProviderChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val entries = remember(plugin) {
+        val labels = plugin.sourceLabels
+        val sources = plugin.sources
+        val list = if (labels.isNotEmpty()) {
+            labels.mapIndexed { i, name -> (sources.getOrNull(i) ?: name) to name }
+        } else {
+            sources.map { it to it }
+        }
+        list.filter { (id, name) -> isDisplayProvider(id, name) }.distinctBy { it.first }
+    }
+    var enabledMap by remember(plugin.id, entries) {
+        mutableStateOf(entries.associate { it.first to SourceProviderStore.isProviderEnabled(context, plugin.id, it.first) })
+    }
+    var probeMap by remember(plugin.id, entries) {
+        mutableStateOf(entries.associate { it.first to SourceProviderStore.probeStatus(context, plugin.id, it.first) })
+    }
+    var detailMap by remember(plugin.id, entries) {
+        mutableStateOf(entries.associate { it.first to SourceProviderStore.probeDetail(context, plugin.id, it.first) })
+    }
+    var lastProbe by remember(plugin.id) {
+        mutableLongStateOf(SourceProviderStore.lastProbeTime(context, plugin.id))
+    }
+    var probing by remember { mutableStateOf(false) }
+
+    // 弹窗中途关闭时协程会被取消，清掉残留的「检测中」状态，避免卡片一直显示蓝点。
+    DisposableEffect(plugin.id, entries) {
+        onDispose {
+            entries.forEach { (providerId, _) ->
+                if (SourceProviderStore.probeStatus(context, plugin.id, providerId) == SourceProviderStore.PROBE_PROBING) {
+                    SourceProviderStore.setProbeStatus(context, plugin.id, providerId, SourceProviderStore.PROBE_NONE)
+                    SourceProviderStore.setProbeDetail(context, plugin.id, providerId, "")
+                }
+            }
+        }
+    }
+
+    fun runProbe() {
+        if (probing || entries.isEmpty()) return
+        scope.launch {
+            probing = true
+            val startedAt = System.currentTimeMillis()
+            SourceProviderStore.noteProbe(context, plugin.id, startedAt)
+            lastProbe = startedAt
+            probeMap = entries.associate { it.first to SourceProviderStore.PROBE_PROBING }
+            detailMap = entries.associate { it.first to "" }
+            entries.forEach { (providerId, _) ->
+                SourceProviderStore.setProbeStatus(context, plugin.id, providerId, SourceProviderStore.PROBE_PROBING)
+                SourceProviderStore.setProbeDetail(context, plugin.id, providerId, "")
+            }
+            coroutineScope {
+                entries.map { (providerId, _) ->
+                    async(Dispatchers.IO) {
+                        val outcome = JsPluginRepository.probeProviderDetail(context, plugin, providerId)
+                        SourceProviderStore.setProbeStatus(context, plugin.id, providerId, outcome.status)
+                        SourceProviderStore.setProbeDetail(context, plugin.id, providerId, outcome.detail)
+                        withContext(Dispatchers.Main) {
+                            probeMap = probeMap + (providerId to outcome.status)
+                            detailMap = detailMap + (providerId to outcome.detail)
+                        }
+                    }
+                }.awaitAll()
+            }
+            probing = false
+            onProviderChanged()
+            Toast.makeText(context, R.string.source_probe_done, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 只让平台列表滚动，头部与底部「音源链接 + 完成」固定可见。
+    val maxProviderListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.38f).dp
+    Dialog(onDismissRequest = onDismiss) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 18.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            plugin.name,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SettingsText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "版本 ${plugin.version}",
+                            fontSize = 11.sp,
+                            color = SettingsTextSub,
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel), tint = SettingsText)
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF5F6F8))
+                            .clickable(enabled = !probing) { runProbe() }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.ShowChart, contentDescription = null, tint = SettingsGreen, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                stringResource(if (probing) R.string.source_probe_running else R.string.source_probe_lines),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = SettingsGreen,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF5F6F8))
+                            .clickable { onRefresh() }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color(0xFF4C6EF5), modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                stringResource(R.string.source_menu_refresh),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF4C6EF5),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Schedule, contentDescription = null, tint = SettingsTextSub, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (lastProbe <= 0L) stringResource(R.string.source_detail_no_probe)
+                        else stringResource(R.string.source_detail_last_probe, formatSourceCheckTime(lastProbe)),
+                        fontSize = 10.sp,
+                        color = SettingsTextSub,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxProviderListHeight)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                entries.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (providerId, name) ->
+                            val enabled = enabledMap[providerId] != false
+                            val status = probeMap[providerId] ?: SourceProviderStore.PROBE_NONE
+                            val dotColor = probeDotColor(status)
+                            val detail = detailMap[providerId].orEmpty()
+                            val detailLines = detail.split('\n')
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF5F6F8))
+                                    .padding(horizontal = 7.dp, vertical = 7.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        name,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SettingsText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Box(
+                                        modifier = Modifier.requiredSize(width = 22.dp, height = 14.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Switch(
+                                            checked = enabled,
+                                            onCheckedChange = {
+                                                SourceProviderStore.setProviderEnabled(context, plugin.id, providerId, it)
+                                                enabledMap = enabledMap + (providerId to it)
+                                                onProviderChanged()
+                                            },
+                                            modifier = Modifier
+                                                .requiredSize(width = 52.dp, height = 32.dp)
+                                                .scale(0.40f),
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = Color.White,
+                                                checkedTrackColor = Color(0xFF4C6EF5),
+                                                uncheckedThumbColor = Color.White,
+                                                uncheckedTrackColor = Color(0xFFD8DDE3),
+                                            ),
+                                        )
+                                    }
+                                }
+                                if (detail.isNotBlank()) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        detailLines.firstOrNull().orEmpty(),
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = dotColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (detailLines.size > 1) {
+                                        Text(
+                                            detailLines[1],
+                                            fontSize = 7.5.sp,
+                                            color = dotColor.copy(alpha = 0.85f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                if (entries.isEmpty()) {
+                    Text(
+                        stringResource(R.string.source_undeclared),
+                        fontSize = 12.sp,
+                        color = SettingsTextSub,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.source_detail_link), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SettingsText)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        plugin.origin.ifBlank { stringResource(R.string.source_local) },
+                        fontSize = 12.sp,
+                        color = SettingsTextSub,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF0F3FF))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(plugin.origin))
+                                Toast.makeText(context, R.string.source_detail_copied, Toast.LENGTH_SHORT).show()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = Color(0xFF4C6EF5), modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4C6EF5)),
+                ) {
+                    Text(stringResource(R.string.source_detail_done), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+    }
 }

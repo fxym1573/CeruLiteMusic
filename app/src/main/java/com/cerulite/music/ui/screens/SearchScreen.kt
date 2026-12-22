@@ -350,19 +350,19 @@ fun SearchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box {
-                        PlatformChip(
-                            label = selectedPlatform?.let { PlatformNames.map(it.label, it.id) } ?: "平台",
-                            selected = false,
-                            onClick = { platformExpanded = true },
-                            textColor = Color(0xFF3D7EFF),
-                        )
+                            PlatformChip(
+                                label = selectedPlatform?.let { PlatformNames.map(it.label, it.id) } ?: "平台",
+                                selected = false,
+                                onClick = { platformExpanded = true },
+                                textColor = Brand,
+                            )
                         DropdownMenu(expanded = platformExpanded, onDismissRequest = { platformExpanded = false }) {
                             platforms.forEach { platform ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
                                             PlatformNames.map(platform.label, platform.id),
-                                            color = if (platform.id == selectedPlatform?.id) Color(0xFF3D7EFF) else colors.onSurface,
+                                            color = if (platform.id == selectedPlatform?.id) Brand else colors.onSurface,
                                         )
                                     },
                                     onClick = {
@@ -418,7 +418,7 @@ fun SearchScreen(
                     )
                     Text(
                         text = "搜索",
-                        color = Color(0xFF3D7EFF),
+                        color = Brand,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
@@ -1106,7 +1106,7 @@ private fun SearchChip(text: String, highlight: Boolean = false, onClick: () -> 
     Surface(
         modifier = Modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = if (highlight) Brand.copy(alpha = 0.16f) else SurfaceMuted,
+        color = if (highlight) Brand.copy(alpha = 0.20f) else Brand.copy(alpha = 0.12f),
     ) {
         Text(
             text = text,

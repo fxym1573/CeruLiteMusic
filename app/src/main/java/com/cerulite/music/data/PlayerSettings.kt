@@ -16,6 +16,8 @@ object PlayerSettings {
     private const val KEY_PLAYBACK_CACHE_DIR_URI = "playback_cache_dir_uri"
     private const val KEY_PLAYBACK_CACHE_DIR_LABEL = "playback_cache_dir_label"
     private const val KEY_PLAYBACK_CACHE_PATH = "playback_cache_path"
+    private const val KEY_NEXT_SONG_PRELOAD = "next_song_preload"
+    private const val KEY_LOCAL_SCAN_MODE = "local_scan_mode"
     private const val KEY_FFMPEG_ENABLED = "ffmpeg_enabled"
     private const val KEY_SEARCH_MAX_PAGES = "search_max_pages"
     private const val KEY_DESKTOP_LYRIC_ENABLED = "desktop_lyric_enabled"
@@ -41,6 +43,11 @@ object PlayerSettings {
     const val LYRIC_MODE_LINE = "line"
     const val CACHE_LOCATION_INTERNAL = "internal"
     const val CACHE_LOCATION_EXTERNAL = "external"
+    const val PRELOAD_OFF = 0
+    const val PRELOAD_WIFI_ONLY = 1
+    const val PRELOAD_ALWAYS = 2
+    const val SCAN_MODE_BACKGROUND = 0
+    const val SCAN_MODE_FULL = 1
     const val CACHE_QUALITY_UNLIMITED = "unlimited"
     const val DEFAULT_PLAYBACK_CACHE_QUALITY = "flac"
     const val DEFAULT_PLAYBACK_CACHE_PATH = "Download/CeruLiteMusic/cache"
@@ -201,6 +208,22 @@ object PlayerSettings {
 
     fun setPlaybackCacheEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_PLAYBACK_CACHE_ENABLED, enabled).apply()
+    }
+
+    fun getNextSongPreloadMode(context: Context): Int =
+        prefs(context).getInt(KEY_NEXT_SONG_PRELOAD, PRELOAD_WIFI_ONLY)
+            .coerceIn(PRELOAD_OFF, PRELOAD_ALWAYS)
+
+    fun setNextSongPreloadMode(context: Context, mode: Int) {
+        prefs(context).edit().putInt(KEY_NEXT_SONG_PRELOAD, mode.coerceIn(PRELOAD_OFF, PRELOAD_ALWAYS)).apply()
+    }
+
+    fun getLocalScanMode(context: Context): Int =
+        prefs(context).getInt(KEY_LOCAL_SCAN_MODE, SCAN_MODE_BACKGROUND)
+            .coerceIn(SCAN_MODE_BACKGROUND, SCAN_MODE_FULL)
+
+    fun setLocalScanMode(context: Context, mode: Int) {
+        prefs(context).edit().putInt(KEY_LOCAL_SCAN_MODE, mode.coerceIn(SCAN_MODE_BACKGROUND, SCAN_MODE_FULL)).apply()
     }
 
     fun getPlaybackCacheLimitBytes(context: Context): Long =

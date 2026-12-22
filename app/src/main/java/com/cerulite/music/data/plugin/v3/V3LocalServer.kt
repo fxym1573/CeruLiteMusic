@@ -1,6 +1,7 @@
 package com.cerulite.music.data.plugin.v3
 
 import android.content.Context
+import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.util.AppLogger
 import java.io.BufferedReader
 import java.io.FileOutputStream
@@ -142,7 +143,8 @@ internal class V3LocalServer(
             ?: "application/octet-stream"
 
         val cacheKey = V3AudioCache.keyForPath(request.path)
-        val wantCache = cacheKey != null &&
+        val wantCache = PlayerSettings.isPlaybackCacheEnabled(context.applicationContext) &&
+            cacheKey != null &&
             !V3AudioCache.isComplete(context.applicationContext, cacheKey) &&
             V3AudioCache.acquireWrite(cacheKey)
         var partOut: FileOutputStream? = null

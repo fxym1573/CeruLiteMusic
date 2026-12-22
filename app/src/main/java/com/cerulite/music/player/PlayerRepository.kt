@@ -2,6 +2,8 @@ package com.cerulite.music.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -83,6 +85,8 @@ object PlayerRepository {
     private var wantToPlay = false
     // 上一次 ticker 观察到的播放位置，用于识别循环回绕（position 大幅回退）。
     private var lastProgressPosition = -1L
+    // 下一曲预加载去重：记录已为哪一条当前媒体项发起过预加载。
+    private var preloadedForMediaId: String? = null
 
     private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -91,6 +95,7 @@ object PlayerRepository {
         override fun run() {
             val mediaController = controller ?: return
             publishProgress(mediaController)
+            maybePreloadNext(mediaController)
             handler.postDelayed(this, if (mediaController.isPlaying) 250L else 1000L)
         }
     }
@@ -721,6 +726,47 @@ object PlayerRepository {
         }
         return -1
     }
+
+    /**
+     * 下一曲预加载：当前歌曲播放 5 秒后准备下一曲，失败不会影响正常播放。
+     * 仅 Wi-Fi 模式下先检查网络类型；预读是否落盘由「边听边缓存」开关决定。
+     */
+    private fun maybePreloadNext(c: MediaController) {
+        val context = appContext ?: return
+        val mode = PlayerSettings.getNextSongPreloadMode(context)
+        if (mode == PlayerSettings.PRELOAD_OFF) return
+        if (!c.isPlaying || c.currentPosition < 5_000L) return
+        if (mode == PlayerSettings.PRELOAD_WIFI_ONLY && !isWifiConnected(context)) return
+        val currentId = c.currentMediaItem?.mediaId ?: return
+        if (preloadedForMediaId == currentId) return
+        if (c.repeatMode == Player.REPEAT_MODE_ONE) return
+        val nextIndex = c.currentMediaItemIndex + 1
+        val targetIndex = if (nextIndex < c.mediaItemCount) {
+            nextIndex
+        } else if (c.repeatMode == Player.REPEAT_MODE_ALL) {
+            0
+        } else {
+            return
+        }
+        val nextSong = c.getMediaItemAt(targetIndex).mediaId?.toLongOrNull()
+            ?.let(SongRegistry::find) ?: return
+        preloadedForMediaId = currentId
+        if (nextSong.sourceType != SongSource.PLUGIN) return
+        AppLogger.verbose(
+            context, "NextSongPreload",
+            "开始预加载下一曲=${nextSong.title} mode=$mode cache=${PlayerSettings.isPlaybackCacheEnabled(context)}",
+        )
+        scope.launch(Dispatchers.IO) {
+            PlaybackService.preloadSong(context, nextSong)
+        }
+    }
+
+    private fun isWifiConnected(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
+        val network = manager.activeNetwork ?: return@runCatching false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@runCatching false
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }.getOrDefault(false)
 
     private fun prefetchLyrics(song: Song) {
         if (song.sourceType != SongSource.PLUGIN) return

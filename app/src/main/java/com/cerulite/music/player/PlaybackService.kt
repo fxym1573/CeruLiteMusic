@@ -98,6 +98,7 @@ class PlaybackService : MediaSessionService() {
             )
             .setBackBuffer(30_000, true)
             .build()
+        preloadDataSourceFactory = playbackDataSourceFactory
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(playbackDataSourceFactory))
             .setLoadControl(loadControl)
@@ -132,20 +133,34 @@ class PlaybackService : MediaSessionService() {
             val cacheKey = V3AudioCache.key(id, quality)
 
             // B2：命中后台已落盘的本地 WAV，直接走 file:// Range，跳过 wasm 解码。
-            V3AudioCache.cachedUri(this, cacheKey)?.let { localUri ->
-                AppLogger.verbose(this, "V3AudioCache", "缓存命中 song=${song.title} key=$cacheKey")
-                return spec.buildUpon().setUri(localUri).build()
+            // 「边听边缓存」关闭时不读取也不写入落盘缓存。
+            if (PlayerSettings.isPlaybackCacheEnabled(this)) {
+                V3AudioCache.cachedUri(this, cacheKey)?.let { localUri ->
+                    AppLogger.verbose(this, "V3AudioCache", "缓存命中 song=${song.title} key=$cacheKey")
+                    return spec.buildUpon().setUri(localUri).build()
+                }
             }
 
             return try {
+                // 下一曲预加载复用同一条解析链，但不写入「歌曲来源链路」历史，避免污染当前播放记录。
+                val isPreload = spec.uri.getQueryParameter("preload") == "1"
                 val traceStart = System.currentTimeMillis()
-                val trace = PlaybackTraceStore.begin(song.title, song.providerId.ifBlank { "local" })
-                PlaybackTraceStore.step(trace, "按需解析", "info", spec.uri.toString().take(120))
+                val trace = if (isPreload) null else
+                    PlaybackTraceStore.begin(song.title, song.providerId.ifBlank { "local" })
+                if (trace != null) {
+                    PlaybackTraceStore.step(trace, "按需解析", "info", spec.uri.toString().take(120))
+                }
                 val resolved = runBlocking {
                     PlaybackResolver.resolve(this@PlaybackService, song, trace = trace)
                 }
-                PlaybackTraceStore.target(trace, song.providerId, song.pluginId, resolved.quality)
-                PlaybackTraceStore.status(trace, PlaybackTraceStore.Status.READY, System.currentTimeMillis() - traceStart)
+                if (trace != null) {
+                    PlaybackTraceStore.target(trace, song.providerId, song.pluginId, resolved.quality)
+                    PlaybackTraceStore.status(trace, PlaybackTraceStore.Status.READY, System.currentTimeMillis() - traceStart)
+                }
+                AppLogger.verbose(
+                    this, "NextSongPreload",
+                    "解析完成 song=${song.title} quality=${resolved.quality} preload=$isPreload",
+                )
                 val resolvedUri = resolved.resolvedUri ?: return spec
                 // 登记本机音频 path -> cacheKey，供聚合落盘识别该写哪个文件。
                 runCatching {
@@ -324,6 +339,59 @@ class PlaybackService : MediaSessionService() {
                 AppLogger.verbose(service, "PlaybackCache", "来源=上游 uri=${delegate.uri}")
             }
             return read
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var preloadDataSourceFactory: DataSource.Factory? = null
+
+        /**
+         * 下一曲预加载：复用播放服务的数据源链提前解析播放地址；
+         * 开启「边听边缓存」时读取的前 [maxBytes] 字节会自然写入缓存，
+         * 关闭时仅完成解析与预读、不落盘。任何失败都不影响当前播放。
+         */
+        @UnstableApi
+        fun preloadSong(context: Context, song: Song, maxBytes: Long = 512L * 1024L) {
+            val factory = preloadDataSourceFactory ?: return
+            val quality = PlaybackResolver.configuredQuality(context, song)
+            val uri = android.net.Uri.parse(
+                buildString {
+                    append("ceru-v3://queue/").append(song.id)
+                    if (!quality.isNullOrBlank()) append("?q=").append(quality).append("&preload=1")
+                    else append("?preload=1")
+                },
+            )
+            // 不设固定 length，避免缓存元数据里的内容总长被记成预读字节数；
+            // 只由读取循环控制实际预读量。
+            val spec = DataSpec.Builder()
+                .setUri(uri)
+                .setPosition(0L)
+                .setKey("preload-${song.id}")
+                .build()
+            val dataSource = runCatching { factory.createDataSource() }.getOrNull() ?: return
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            try {
+                dataSource.open(spec)
+                while (total < maxBytes) {
+                    val want = minOf(buffer.size.toLong(), maxBytes - total).toInt()
+                    val read = dataSource.read(buffer, 0, want)
+                    if (read <= 0) break
+                    total += read
+                }
+                AppLogger.verbose(
+                    context, "NextSongPreload",
+                    "预读完成 song=${song.title} bytes=$total",
+                )
+            } catch (e: Exception) {
+                AppLogger.verbose(
+                    context, "NextSongPreload",
+                    "预读失败（不影响播放） song=${song.title}: ${e.message}",
+                )
+            } finally {
+                runCatching { dataSource.close() }
+            }
         }
     }
 }

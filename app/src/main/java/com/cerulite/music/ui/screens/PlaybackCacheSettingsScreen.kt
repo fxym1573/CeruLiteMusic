@@ -108,7 +108,6 @@ fun PlaybackCacheSettingsScreen(
         mutableStateOf((PlayerSettings.getPlaybackCacheLimitBytes(context) / CACHE_GB).coerceAtLeast(1).toString())
     }
     var qualityLimit by remember { mutableStateOf(PlayerSettings.getPlaybackCacheQualityLimit(context)) }
-    var cacheEnabled by remember { mutableStateOf(PlayerSettings.isPlaybackCacheEnabled(context)) }
     var cacheDirLabel by remember { mutableStateOf(PlaybackCache.directory(context).absolutePath) }
     var stats by remember { mutableStateOf(PlaybackCache.Stats(0L, 0, emptyList())) }
     var minor by remember { mutableStateOf(PlaybackCache.MinorStat(0L, 0) to PlaybackCache.MinorStat(0L, 0)) }
@@ -125,7 +124,7 @@ fun PlaybackCacheSettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SettingsTextPrimary) },
+                title = { Text("边听边缓存设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SettingsTextPrimary) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = SettingsTextPrimary)
@@ -352,27 +351,6 @@ fun PlaybackCacheSettingsScreen(
                 }
             }
 
-            item {
-                SettingsGroup("缓存策略", "控制缓存写入时机与容量上限") {
-                    FeatureBox {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("自动缓存音乐", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = SettingsTextPrimary)
-                                Spacer(Modifier.height(4.dp))
-                                Text("播放时自动读取/写入缓存，加速后续播放", fontSize = 13.sp, color = SettingsTextSecondary)
-                            }
-                            Switch(
-                                checked = cacheEnabled,
-                                onCheckedChange = {
-                                    cacheEnabled = it
-                                    PlayerSettings.setPlaybackCacheEnabled(context, it)
-                                    Toast.makeText(context, "重启后生效", Toast.LENGTH_SHORT).show()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 

@@ -100,7 +100,9 @@ object PlaybackResolver {
         // 用户在下载弹窗里明确选择母带/Hi-Res 时，必须按所选档位解析，
         // 否则 master(rank 11) 会被默认 flac(rank 7) 上限过滤，降级成 128k 下到 mp3。
         val qualityLimit = PlayerSettings.getPlaybackCacheQualityLimit(context)
-        if (!ignoreQualityLimit && qualityLimit != PlayerSettings.CACHE_QUALITY_UNLIMITED) {
+        if (PlayerSettings.isPlaybackCacheEnabled(context) &&
+            !ignoreQualityLimit && qualityLimit != PlayerSettings.CACHE_QUALITY_UNLIMITED
+        ) {
             val maxRank = PlayerSettings.qualityRank(qualityLimit)
             val allowed = candidates.filter {
                 it == explicitConfigured || PlayerSettings.qualityRank(it) <= maxRank

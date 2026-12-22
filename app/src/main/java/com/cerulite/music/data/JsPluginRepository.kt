@@ -28,6 +28,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -195,15 +196,16 @@ object JsPluginRepository {
             if (V3SandboxManager.get(plugin.id) == null) activateV3(context, plugin)
         }
 
-        private fun candidates(plugin: JsPlugin, sourceId: String?): List<String> = when {
+        private fun candidates(context: Context, plugin: JsPlugin, sourceId: String?): List<String> = when {
             !sourceId.isNullOrBlank() -> listOf(sourceId)
             "mix" in plugin.sources -> listOf("mix")
             else -> plugin.sources.ifEmpty { V3ProviderRegistry.registeredProviders(plugin.id).toList() }
-        }
+        }.filter { SourceProviderStore.isProviderEnabled(context, plugin.id, it) }
 
         private suspend fun allowed(context: Context, plugin: JsPlugin, sourceId: String?): Boolean {
             activate(context, plugin)
             if (sourceId.isNullOrBlank()) return true
+            if (!SourceProviderStore.isProviderEnabled(context, plugin.id, sourceId)) return false
             val registered = V3ProviderRegistry.registeredProviders(plugin.id)
             return sourceId in plugin.sources || sourceId in registered
         }
@@ -214,7 +216,7 @@ object JsPluginRepository {
             if (!allowed(context, plugin, sourceId)) return emptyList()
             val registered = V3ProviderRegistry.registeredProviders(plugin.id)
             val result = mutableListOf<PluginRankBoard>()
-            candidates(plugin, sourceId).forEach { source ->
+            candidates(context, plugin, sourceId).forEach { source ->
                 try {
                     if (V3ProviderRegistry.isNewProtocolProvider(source) && source in registered) {
                         result += rankBoardsV3(plugin, source)
@@ -287,7 +289,7 @@ object JsPluginRepository {
             if (!allowed(context, plugin, sourceId)) return emptyList()
             if ("search.hot" !in V3RuntimeState.actions(plugin.id)) return emptyList()
             val result = LinkedHashSet<String>()
-            candidates(plugin, sourceId).forEach { candidate ->
+            candidates(context, plugin, sourceId).forEach { candidate ->
                 if (V3ProviderRegistry.isNewProtocolProvider(candidate)) return@forEach
                 try {
                     result += V3ActionRegistry.hotKeywords(plugin.id, candidate)
@@ -306,7 +308,7 @@ object JsPluginRepository {
             if ("playlist.list" !in V3RuntimeState.actions(plugin.id) &&
                 registered.none { V3ProviderRegistry.isNewProtocolProvider(it) }) return emptyList()
             val result = mutableListOf<PluginPlaylist>()
-            candidates(plugin, sourceId).forEach { source ->
+            candidates(context, plugin, sourceId).forEach { source ->
                 try {
                     if (V3ProviderRegistry.isNewProtocolProvider(source) && source in registered) {
                         val root = V3ProviderRegistry.playlists(plugin.id, source, page = 1)
@@ -331,7 +333,7 @@ object JsPluginRepository {
             if (!allowed(context, plugin, sourceId)) return emptyList()
             if ("playlist.tags" !in V3RuntimeState.actions(plugin.id)) return emptyList()
             val result = linkedMapOf<String, PlaylistCategory>()
-            val sources = candidates(plugin, sourceId)
+            val sources = candidates(context, plugin, sourceId)
             val tagSources = if ("mix" in sources && sourceId == "mix") listOf("tx", "wy", "kg") else sources
             tagSources.forEach { source ->
                 try {
@@ -357,7 +359,7 @@ object JsPluginRepository {
             if ("playlist.list" !in V3RuntimeState.actions(plugin.id) &&
                 registered.none { V3ProviderRegistry.isNewProtocolProvider(it) }) return emptyList()
             val result = mutableListOf<PluginPlaylist>()
-            candidates(plugin, sourceId).forEach { source ->
+            candidates(context, plugin, sourceId).forEach { source ->
                 try {
                     if (V3ProviderRegistry.isNewProtocolProvider(source) && source in registered) {
                         val root = V3ProviderRegistry.playlists(plugin.id, source, page = page)
@@ -437,7 +439,7 @@ object JsPluginRepository {
             }
             val result = mutableListOf<PluginPlaylist>()
             var hasMore = false
-            candidates(plugin, sourceId).forEach { source ->
+            candidates(context, plugin, sourceId).forEach { source ->
                 try {
                     val root: JSONObject
                     if (V3ProviderRegistry.isNewProtocolProvider(source) && source in registered) {
@@ -1050,6 +1052,32 @@ object JsPluginRepository {
         sourceType: PluginSourceType = PluginSourceType.AUTO,
     ): JsPlugin = importUrlResult(context, url, sourceType).plugin
 
+    /** 仅下载远程音源代码，不安装；供音源更新检测使用。 */
+    suspend fun fetchCode(url: String): String = withContext(Dispatchers.IO) { downloadText(url) }
+
+    /** 仅解析音源代码中的版本号，不安装；无法识别时返回 null。 */
+    suspend fun peekVersion(context: Context, code: String, sourceType: PluginSourceType): String? {
+        val isV2V3Artifact = code.contains("exports.manifest")
+        val legacyV1Manifest = if (!isV2V3Artifact) parseLegacyV1(code) else null
+        val tryV3 = isV2V3Artifact && sourceType != PluginSourceType.LX && sourceType != PluginSourceType.MUSICFREE
+        return try {
+            val version = if (tryV3) {
+                V3ArtifactReader.read(context, code).version
+            } else {
+                legacyV1Manifest?.version?.takeIf { it.isNotBlank() }
+                    ?: if (sourceType == PluginSourceType.MUSICFREE && code.contains("module.exports")) {
+                        JsPluginRuntime.musicFreeManifest(context, code).version
+                    } else {
+                        JsPluginRuntime.parseManifest(context, code).version
+                    }
+            }
+            version.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            AppLogger.verbose(context.applicationContext, TAG, "解析远程音源版本失败：${e.message}")
+            null
+        }
+    }
+
     /** 判断文本是否为音源订阅清单。 */
     private fun looksLikeSubscription(code: String): Boolean {
         val trimmed = code.trim()
@@ -1207,6 +1235,73 @@ object JsPluginRepository {
             providerIds = targets,
             maxPages = effectiveMaxPages,
         )
+    }
+
+    /** 检测某个平台线路是否可用：不抛异常且 V3 返回该平台结果视为正常。 */
+    suspend fun probeProvider(context: Context, plugin: JsPlugin, providerId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (plugin.isV3) {
+                val result = v3Search(context, plugin, "周杰伦", listOf(providerId), 1)
+                providerId in result
+            } else {
+                val code = File(pluginsDir(context), plugin.fileName).readText(Charsets.UTF_8)
+                if (plugin.sourceType == PluginSourceType.MUSICFREE) {
+                    JsPluginRuntime.musicFreeSearch(context.applicationContext, code, "周杰伦")
+                } else {
+                    JsPluginRuntime.search(context.applicationContext, code, "周杰伦")
+                }
+                true
+            }
+        } catch (e: Exception) {
+            AppLogger.error(context.applicationContext, TAG, "检测线路失败：${plugin.name} / $providerId", e)
+            false
+        }
+    }
+
+    /** 线路检测结果：状态、耗时与多行详情文案。 */
+    data class ProbeOutcome(val status: Int, val elapsedMs: Long, val detail: String) {
+        companion object {
+            fun ok(elapsedMs: Long) = ProbeOutcome(
+                SourceProviderStore.PROBE_OK,
+                elapsedMs,
+                "解析正常 ${elapsedMs}ms",
+            )
+            fun fail(elapsedMs: Long, reason: String = "播放地址解析失败") = ProbeOutcome(
+                SourceProviderStore.PROBE_FAIL,
+                elapsedMs,
+                "解析失败\n$reason",
+            )
+            fun timeout(elapsedMs: Long) = ProbeOutcome(
+                SourceProviderStore.PROBE_TIMEOUT,
+                elapsedMs,
+                "检测超时\n超过 12 秒未返回",
+            )
+        }
+    }
+
+    /** 带耗时与失败原因的平台线路检测；超时记橙色，异常记红色。 */
+    suspend fun probeProviderDetail(
+        context: Context,
+        plugin: JsPlugin,
+        providerId: String,
+        timeoutMs: Long = 12_000L,
+    ): ProbeOutcome {
+        val started = System.currentTimeMillis()
+        return try {
+            val ok = withTimeout(timeoutMs) { probeProvider(context, plugin, providerId) }
+            val elapsed = System.currentTimeMillis() - started
+            if (ok) ProbeOutcome.ok(elapsed) else ProbeOutcome.fail(elapsed)
+        } catch (e: CancellationException) {
+            // 外层协程取消时不要把「检测超时」写进状态。
+            if (e is kotlinx.coroutines.TimeoutCancellationException) {
+                ProbeOutcome.timeout(System.currentTimeMillis() - started)
+            } else {
+                throw e
+            }
+        } catch (e: Exception) {
+            AppLogger.error(context.applicationContext, TAG, "检测线路失败：${plugin.name} / $providerId", e)
+            ProbeOutcome.fail(System.currentTimeMillis() - started, e.message?.take(40) ?: "播放地址解析失败")
+        }
     }
 
     suspend fun searchHotKeywords(context: Context, sourceId: String? = null): List<String> {
@@ -2234,7 +2329,9 @@ object JsPluginRepository {
                     } else {
                         val available = V3ProviderRegistry.registeredProviders(plugin.id)
                             .ifEmpty { plugin.sources.toSet() }
-                        available.filter { it in providerFilter }.toList()
+                        available.filter {
+                            it in providerFilter && SourceProviderStore.isProviderEnabled(context, plugin.id, it)
+                        }.toList()
                     }
                     if (providerFilter.isNotEmpty() && targets.isEmpty()) return@forEach
                     v3Search(context, plugin, keyword, targets, maxPages).forEach { (providerId, page) ->

@@ -23,11 +23,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.cerulite.music.data.AppStyle
 
-/** 品牌主色：温润翡翠绿，在浅色与深色背景上都保持辨识度（默认风格） */
-private val OriginalBrand = Color(0xFF10B981)
-private val OriginalBrandDark = Color(0xFF059669)
-private val OriginalBrandLight = Color(0xFF6EE7B7)
-private val OriginalBrandDeep = Color(0xFF065F46)
+/** 品牌主色：清爽天蓝色，在浅色与深色背景上都保持辨识度（默认风格） */
+private val OriginalBrand = Color(0xFF0EA5E9)
+private val OriginalBrandDark = Color(0xFF0284C7)
+private val OriginalBrandLight = Color(0xFF7DD3FC)
+private val OriginalBrandDeep = Color(0xFF0369A1)
 
 /** 辅助色：用于榜单、标签、评分等需要视觉分层的场景 */
 val AccentCyan = Color(0xFF22D3EE)
@@ -58,77 +58,77 @@ val QualitySelectedBg: Color @Composable get() = if (AppTheme.dark) Color(0xFF44
 val QualityNormalBg: Color @Composable get() = if (AppTheme.dark) Color(0xFF201E38) else Color(0xFFF2F2F2)
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF00876A),
+    primary = Color(0xFF0284C7),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFC8F2E3),
-    onPrimaryContainer = Color(0xFF003B2C),
-    secondary = Color(0xFF137A70),
+    primaryContainer = Color(0xFFE0F2FE),
+    onPrimaryContainer = Color(0xFF075985),
+    secondary = Color(0xFF0EA5E9),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFC6EDE7),
-    onSecondaryContainer = Color(0xFF063B36),
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF075985),
     tertiary = Color(0xFF8A5A00),
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFE3A8),
     onTertiaryContainer = Color(0xFF2E1D00),
-    background = Color(0xFFF5F8F6),
-    onBackground = Color(0xFF111A16),
+    background = Color(0xFFF5FAFD),
+    onBackground = Color(0xFF111A21),
     surface = Color.White,
-    onSurface = Color(0xFF111A16),
-    surfaceVariant = Color(0xFFE7EFEA),
-    onSurfaceVariant = Color(0xFF596A61),
+    onSurface = Color(0xFF111A21),
+    surfaceVariant = Color(0xFFE6F1F8),
+    onSurfaceVariant = Color(0xFF526A7A),
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF5F8F6),
-    surfaceContainer = Color(0xFFEFF4F1),
-    surfaceContainerHigh = Color(0xFFE8F0EC),
-    surfaceContainerHighest = Color(0xFFE1EAE5),
-    outline = Color(0xFF7A8B82),
-    outlineVariant = Color(0xFFCDD8D2),
+    surfaceContainerLow = Color(0xFFF5FAFD),
+    surfaceContainer = Color(0xFFEDF5FA),
+    surfaceContainerHigh = Color(0xFFE4EFF6),
+    surfaceContainerHighest = Color(0xFFDCE9F2),
+    outline = Color(0xFF6D8798),
+    outlineVariant = Color(0xFFC6DAE6),
     error = Color(0xFFC53737),
     onError = Color.White,
     errorContainer = Color(0xFFFFDADB),
     onErrorContainer = Color(0xFF410606),
-    inverseSurface = Color(0xFF26322C),
-    inverseOnSurface = Color(0xFFF0F5F2),
-    inversePrimary = Color(0xFF6EE7B7),
+    inverseSurface = Color(0xFF22313D),
+    inverseOnSurface = Color(0xFFEFF6FA),
+    inversePrimary = Color(0xFF7DD3FC),
     scrim = Color.Black,
-    surfaceTint = Color(0xFF00876A),
+    surfaceTint = Color(0xFF0284C7),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF34D399),
-    onPrimary = Color(0xFF063224),
-    primaryContainer = Color(0xFF0E5C43),
-    onPrimaryContainer = Color(0xFFB6F5DB),
-    secondary = Color(0xFF5EEAD4),
-    onSecondary = Color(0xFF06302C),
-    secondaryContainer = Color(0xFF145049),
-    onSecondaryContainer = Color(0xFFB4F0E7),
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF082F49),
+    primaryContainer = Color(0xFF0C4A6E),
+    onPrimaryContainer = Color(0xFFE0F2FE),
+    secondary = Color(0xFF7DD3FC),
+    onSecondary = Color(0xFF082F49),
+    secondaryContainer = Color(0xFF0C4A6E),
+    onSecondaryContainer = Color(0xFFE0F2FE),
     tertiary = Color(0xFFFCD34D),
     onTertiary = Color(0xFF3A2900),
     tertiaryContainer = Color(0xFF4D3A0B),
     onTertiaryContainer = Color(0xFFFFE9A8),
-    background = Color(0xFF0B100E),
-    onBackground = Color(0xFFEFF5F1),
-    surface = Color(0xFF131A17),
-    onSurface = Color(0xFFEFF5F1),
-    surfaceVariant = Color(0xFF1F2925),
-    onSurfaceVariant = Color(0xFFA6B5AD),
-    surfaceContainerLowest = Color(0xFF070A09),
-    surfaceContainerLow = Color(0xFF0E1411),
-    surfaceContainer = Color(0xFF131A17),
-    surfaceContainerHigh = Color(0xFF1B2420),
-    surfaceContainerHighest = Color(0xFF243029),
-    outline = Color(0xFF3B4A43),
-    outlineVariant = Color(0xFF2A3631),
+    background = Color(0xFF0A1118),
+    onBackground = Color(0xFFEFF6FA),
+    surface = Color(0xFF111B24),
+    onSurface = Color(0xFFEFF6FA),
+    surfaceVariant = Color(0xFF1B2A36),
+    onSurfaceVariant = Color(0xFFA3B8C7),
+    surfaceContainerLowest = Color(0xFF070C11),
+    surfaceContainerLow = Color(0xFF0D151D),
+    surfaceContainer = Color(0xFF111B24),
+    surfaceContainerHigh = Color(0xFF182530),
+    surfaceContainerHighest = Color(0xFF20303D),
+    outline = Color(0xFF3A5263),
+    outlineVariant = Color(0xFF283B48),
     error = Color(0xFFFF7A7A),
     onError = Color(0xFF3A0808),
     errorContainer = Color(0xFF5C1A1A),
     onErrorContainer = Color(0xFFFFD6D6),
-    inverseSurface = Color(0xFFEFF5F1),
-    inverseOnSurface = Color(0xFF131A17),
-    inversePrimary = Color(0xFF0B7A5A),
+    inverseSurface = Color(0xFFEFF6FA),
+    inverseOnSurface = Color(0xFF111B24),
+    inversePrimary = Color(0xFF0284C7),
     scrim = Color.Black,
-    surfaceTint = Color(0xFF34D399),
+    surfaceTint = Color(0xFF38BDF8),
 )
 
 /** 活力渐变风（小清新）：近白薄荷底 + 柔和墨绿主文字 + 淡樱粉强调 */
@@ -207,7 +207,7 @@ private val GlassColors = darkColorScheme(
     surfaceTint = Color(0xFFB8A6FF),
 )
 
-/** 一套风格所需的全部语义令牌；默认风格的所有取值与改造前保持一致。 */
+/** 一套风格所需的全部语义令牌；默认风格采用清爽天蓝色系。 */
 data class AppStylePalette(
     val style: AppStyle,
     val dark: Boolean,
@@ -282,7 +282,7 @@ private fun originalPalette(dark: Boolean): AppStylePalette {
         navSelectedGradient = null,
         navSelectedText = scheme.primary,
         navUnselectedText = scheme.onSurfaceVariant,
-        miniPlayerColor = scheme.surfaceContainerHigh,
+        miniPlayerColor = Color(0xFFF5F8FA).copy(alpha = 0.92f),
         miniPlayerBorder = null,
         glassBorder = null,
         searchBarColor = scheme.surfaceContainerHigh.copy(alpha = 0.9f),
@@ -295,7 +295,7 @@ private fun originalPalette(dark: Boolean): AppStylePalette {
         borderMuted = Color(0xFFE2E8F0),
         borderSoft = Color(0xFFD9D9D9),
         dialogGray = Color(0xFFF5F6FA),
-        settingsGradient = listOf(Color(0xFFFAF7FF), Color(0xFFF3F0FA), Color(0xFFF0F8F4)),
+        settingsGradient = listOf(Color(0xFFFAF7FF), Color(0xFFF3F0FA), Color(0xFFEFF8FD)),
         settingsDivider = Color(0xFFE8EAED),
         logTextMuted = Color(0xFF9AA1AB),
         playAllBg = Color.Black.copy(alpha = 0.55f),
@@ -309,7 +309,7 @@ private fun originalPalette(dark: Boolean): AppStylePalette {
             Color(0xFFFF6B6B),
             Color(0xFF6C8EBF),
             Color(0xFF4A4A5A),
-            Color(0xFF3D8C74),
+            Color(0xFF2E97C8),
             Color(0xFF9B59B6),
         ),
         profileStatColors = listOf(
@@ -320,7 +320,7 @@ private fun originalPalette(dark: Boolean): AppStylePalette {
         ),
         profileSettingColors = listOf(
             Color(0xFF5B8FF9) to Color(0xFFE8F0FF),
-            Color(0xFF3BB89A) to Color(0xFFE3F7F1),
+            Color(0xFF0EA5E9) to Color(0xFFE0F2FE),
             Color(0xFFE0A23C) to Color(0xFFFFF3DE),
             Color(0xFFE57A9B) to Color(0xFFFFE9F0),
         ),
@@ -328,7 +328,7 @@ private fun originalPalette(dark: Boolean): AppStylePalette {
         profileHeaderAvatarIcon = Color(0xFF5C7FB8),
         profileHeaderText = Color.White,
         profileHeaderSubText = Color.White.copy(alpha = 0.85f),
-        splashGradient = listOf(Color(0xFF42D392), Color(0xFF647EFF)),
+        splashGradient = listOf(Color(0xFF38BDF8), Color(0xFF647EFF)),
     )
 }
 
@@ -354,8 +354,8 @@ private fun vibrantPalette(): AppStylePalette {
         navSelectedGradient = listOf(Color(0xFFB8E2D2), Color(0xFFF6CFDE)),
         navSelectedText = Color(0xFF2F3A36),
         navUnselectedText = Color(0xFF9BA8A2),
-        miniPlayerColor = Color(0xFFF1F6F3),
-        miniPlayerBorder = Color(0xFFE2EBE6),
+        miniPlayerColor = Color(0xFFF6F6F6).copy(alpha = 0.92f),
+        miniPlayerBorder = Color(0xFFE2EBE6).copy(alpha = 0.6f),
         glassBorder = null,
         searchBarColor = Color(0xFFF1F6F3),
         searchBarBorder = Color(0xFFE2EBE6),

@@ -165,21 +165,11 @@ fun CeruLiteApp() {
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         bottomBar = {
-            Column {
-                Box(
-                    modifier = Modifier.onGloballyPositioned { coordinates ->
-                        val location = IntArray(2)
-                        localView.getLocationOnScreen(location)
-                        DesktopLyricsAnchor.topPx = location[1] + coordinates.positionInRoot().y.toInt()
-                    },
-                ) {
-                    MiniPlayer(
-                        onClick = { showPlayer = true },
-                        onTogglePlay = { PlayerRepository.togglePlay() },
-                        onQueue = { showQueueSheet = true },
-                    )
-                }
+            Column(
+                modifier = Modifier.background(palette.rootGradient.last()),
+            ) {
                 if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showPersonalization && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showSelection && configPlugin == null && playlistTarget == null) {
                     CompactNavigationBar(
                         items = navItems,
@@ -404,6 +394,23 @@ fun CeruLiteApp() {
                         onOpenPersonalization = { showPersonalization = true },
                     )
                 }
+            }
+            // 半透明迷你播放器悬浮在内容之上，可透出后面滚动的列表/卡片文字
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coordinates ->
+                        val location = IntArray(2)
+                        localView.getLocationOnScreen(location)
+                        DesktopLyricsAnchor.topPx = location[1] + coordinates.positionInRoot().y.toInt()
+                    },
+            ) {
+                MiniPlayer(
+                    onClick = { showPlayer = true },
+                    onTogglePlay = { PlayerRepository.togglePlay() },
+                    onQueue = { showQueueSheet = true },
+                )
             }
         }
     }

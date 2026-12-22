@@ -200,7 +200,7 @@ fun MiniPlayer(
                 } else Modifier,
             ),
         color = palette.miniPlayerColor,
-        shadowElevation = if (palette.miniPlayerBorder == null) 14.dp else 0.dp,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp,
     ) {
         Column {

@@ -12,7 +12,7 @@ enum class AppStyle(
     val subtitle: String,
     val isDefault: Boolean = false,
 ) {
-    ORIGINAL("original", "默认", "温润翡翠绿 · 经典外观", true),
+    ORIGINAL("original", "默认", "清爽天蓝 · 经典外观", true),
     VIBRANT("vibrant", "活力渐变风", "橙粉紫渐变 · 明亮活力"),
     GLASS("glass", "玻璃拟态风", "深紫蓝磨砂 · 通透层次");
 

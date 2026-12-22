@@ -70,15 +70,14 @@ object MusicRepository {
                     val titleFromFile = name.substringBeforeLast('.')
                     val parsed = parseTitleArtist(titleFromFile)
                     val uri = Uri.fromFile(file)
-                    val meta = readAudioMetadata(context, uri)
                     AppLogger.verbose(context, "MusicRepository", "目录扫描到《$titleFromFile》路径=${file.absolutePath}")
                     result += Song(
                         id = file.absolutePath.hashCode().toLong(),
-                        title = meta.title.ifBlank { parsed.first }.ifBlank { "未知歌曲" },
-                        artist = meta.artist.ifBlank { parsed.second }.ifBlank { UNKNOWN_ARTIST },
-                        album = meta.album.ifBlank { UNKNOWN_ALBUM },
+                        title = parsed.first.ifBlank { "未知歌曲" },
+                        artist = parsed.second.ifBlank { UNKNOWN_ARTIST },
+                        album = UNKNOWN_ALBUM,
                         albumId = 0L,
-                        durationMs = meta.durationMs,
+                        durationMs = 0L,
                         uri = uri.toString(),
                         filePath = file.absolutePath,
                         dateAdded = file.lastModified(),
@@ -158,10 +157,11 @@ object MusicRepository {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
         val audioGranted = ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+        val fullOrganize = PlayerSettings.getLocalScanMode(context) == PlayerSettings.SCAN_MODE_FULL
         AppLogger.verbose(
             context,
             "MusicRepository",
-            "开始扫描 SDK=${Build.VERSION.SDK_INT} 音频权限=$audioGranted 目录=${ScanFoldersRepository.loadPaths(context).size}",
+            "开始扫描 SDK=${Build.VERSION.SDK_INT} 音频权限=$audioGranted 目录=${ScanFoldersRepository.loadPaths(context).size} 整理模式=${if (fullOrganize) "完整整理" else "后台整理"}",
         )
         val useLegacyPath = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
         val projection = mutableListOf(
@@ -226,11 +226,6 @@ object MusicRepository {
                 val storedArtist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() }
                 val storedAlbum = cursor.getString(albumCol)?.takeIf { it.isNotBlank() }
                 val storedDuration = cursor.getLong(durationCol).takeIf { it > 0L } ?: 0L
-                val meta = if (storedArtist == null || storedAlbum == null || storedDuration == 0L) {
-                    readAudioMetadata(context, mediaUri)
-                } else {
-                    AudioMetadata()
-                }
                 val songAlbumId = cursor.getLong(albumIdCol)
                 val coverUrl = if (songAlbumId > 0L) {
                     ContentUris.withAppendedId(albumArtUri, songAlbumId).toString()
@@ -240,10 +235,10 @@ object MusicRepository {
                 result += Song(
                     id = id,
                     title = title,
-                    artist = storedArtist ?: meta.artist.ifBlank { UNKNOWN_ARTIST },
-                    album = storedAlbum ?: meta.album.ifBlank { UNKNOWN_ALBUM },
+                    artist = storedArtist ?: UNKNOWN_ARTIST,
+                    album = storedAlbum ?: UNKNOWN_ALBUM,
                     albumId = songAlbumId,
-                    durationMs = storedDuration.takeIf { it > 0L } ?: meta.durationMs,
+                    durationMs = storedDuration,
                     uri = mediaUri.toString(),
                     filePath = filePath,
                     dateAdded = cursor.getLong(dateCol),
@@ -252,9 +247,8 @@ object MusicRepository {
                     fileSize = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
                     coverUrl = coverUrl,
                 )
-                if (result.size % 30 == 0) {
-                    cachedSongsRef.set(result.toList())
-                    updated.postValue((updated.value ?: 0) + 1)
+                if (!fullOrganize && result.size % 30 == 0) {
+                    publishSongs(context, result.toList(), "扫描阶段性结果")
                 }
             }
         }
@@ -267,14 +261,69 @@ object MusicRepository {
         lyricsCache.clear()
         lrcIndexRef.set(null)
         val deduped = distinctByIdentity(scanned + supplemental)
-        cachedSongsRef.set(deduped)
         AppLogger.verbose(
             context,
             "MusicRepository",
             "扫描完成，共 ${deduped.size} 首歌曲（MediaStore ${scanned.size} + 文件/目录补充 ${supplemental.size}）",
         )
+        return if (fullOrganize) {
+            // 完整整理：等专辑、艺术家、时长全部补齐后才一次性发布，分类一次性显示。
+            val organized = enrichMetadata(context, deduped)
+            publishSongs(context, organized, "完整整理完成")
+            organized
+        } else {
+            // 后台整理：歌曲立即可用，随后分批补齐元数据并逐次刷新分类。
+            publishSongs(context, deduped, "后台整理首批结果")
+            enrichMetadata(
+                context,
+                deduped,
+                publishProgress = { snapshot -> publishSongs(context, snapshot, "后台整理阶段性结果") },
+            )
+        }
+    }
+
+    private fun publishSongs(context: Context, songs: List<Song>, reason: String) {
+        cachedSongsRef.set(songs)
         updated.postValue((updated.value ?: 0) + 1)
-        return deduped
+        AppLogger.verbose(context, "MusicRepository", "$reason，当前 ${songs.size} 首")
+    }
+
+    private fun needsMetadataEnrichment(song: Song): Boolean =
+        song.artist.isBlank() || song.artist == UNKNOWN_ARTIST ||
+            song.album.isBlank() || song.album == UNKNOWN_ALBUM ||
+            song.durationMs <= 0L
+
+    private fun enrichMetadata(
+        context: Context,
+        songs: List<Song>,
+        publishProgress: ((List<Song>) -> Unit)? = null,
+    ): List<Song> {
+        val current = songs.toMutableList()
+        var enrichedCount = 0
+        current.forEachIndexed { index, song ->
+            if (!needsMetadataEnrichment(song)) return@forEachIndexed
+            val meta = readAudioMetadata(context, Uri.parse(song.uri))
+            val enriched = song.copy(
+                title = meta.title.ifBlank { song.title }.ifBlank { "未知歌曲" },
+                artist = song.artist.takeUnless { it.isBlank() || it == UNKNOWN_ARTIST }
+                    ?: meta.artist.ifBlank { UNKNOWN_ARTIST },
+                album = song.album.takeUnless { it.isBlank() || it == UNKNOWN_ALBUM }
+                    ?: meta.album.ifBlank { UNKNOWN_ALBUM },
+                durationMs = song.durationMs.takeIf { it > 0L } ?: meta.durationMs,
+            )
+            if (enriched != song) {
+                current[index] = enriched
+                enrichedCount++
+                if (publishProgress != null && enrichedCount % 10 == 0) {
+                    publishProgress(current.toList())
+                }
+            }
+        }
+        if (publishProgress != null && enrichedCount > 0 && enrichedCount % 10 != 0) {
+            publishProgress(current.toList())
+        }
+        AppLogger.verbose(context, "MusicRepository", "歌曲信息整理完成，补齐 $enrichedCount 首")
+        return current.toList()
     }
 
     private data class AudioMetadata(

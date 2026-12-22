@@ -48,7 +48,7 @@ fun SplashScreen(onFinished: () -> Unit) {
     val textSecondary = if (styled) palette.inkMuted else if (darkTheme) Color(0xFF9AA1AB) else Color(0xFF666666)
     val textDisabled = if (styled) palette.inkMuted else if (darkTheme) Color(0xFF6B7078) else Color(0xFFCCCCCC)
     val splashBrush = Brush.linearGradient(
-        if (styled) palette.splashGradient else listOf(Color(0xFF42D392), Color(0xFF647EFF)),
+        if (styled) palette.splashGradient else listOf(Color(0xFF38BDF8), Color(0xFF647EFF)),
     )
 
     var progress by remember { mutableFloatStateOf(0f) }
