@@ -80,9 +80,20 @@ object PlaybackResolver {
         val ref = V3ResourceRef.fromJson(song.resourceRef, song.providerId)
             .copy(pluginId = song.pluginId, providerId = song.providerId)
 
+        // 音质降级必须逐级往下降（如 无损 → 超高 → 高音质 → … → 低音质），
+        // 不能一上来就跳到最低档；候选只保留不高于目标档位的档位，并按 rank 降序排列。
         val candidates = LinkedHashSet<String>()
         requested?.takeIf { it.isNotBlank() }?.let { candidates += it }
-        song.availableQualities.map { it.value }.filter { it.isNotBlank() }.forEach { candidates += it }
+        val requestedRank = requested?.let { PlayerSettings.qualityRank(it) } ?: 0
+        song.availableQualities.map { it.value }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .filter { rank ->
+                requestedRank == 0 || PlayerSettings.qualityRank(rank) == 0 ||
+                    PlayerSettings.qualityRank(rank) <= requestedRank
+            }
+            .sortedByDescending { PlayerSettings.qualityRank(it) }
+            .forEach { candidates += it }
         if (candidates.isEmpty()) candidates += "128k"
 
         // 播放缓存质量上限只用于限制「边播边缓存」的体积，不应作用于主动下载：

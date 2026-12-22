@@ -13,13 +13,16 @@ object QueueStore {
     private const val KEY_SHUFFLE = "shuffle"
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val VERSION = 1
+    // 与 Player.REPEAT_MODE_ALL 一致。App 只有列表循环/单曲循环/随机三种模式，
+    // 不存在 REPEAT_MODE_OFF(0)，默认必须是列表循环，否则 UI 显示列表循环但播完即停。
+    private const val DEFAULT_REPEAT_MODE = 1
 
     data class SavedQueue(
         val songs: List<Song> = emptyList(),
         val currentIndex: Int = 0,
         val positionMs: Long = 0L,
         val shuffle: Boolean = false,
-        val repeatMode: Int = 0,
+        val repeatMode: Int = DEFAULT_REPEAT_MODE,
     )
 
     fun get(context: Context): SavedQueue {
@@ -38,7 +41,7 @@ object QueueStore {
                     currentIndex = prefs.getInt(KEY_CURRENT_INDEX, 0),
                     positionMs = prefs.getLong(KEY_POSITION_MS, 0L),
                     shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
-                    repeatMode = prefs.getInt(KEY_REPEAT_MODE, 0),
+                    repeatMode = prefs.getInt(KEY_REPEAT_MODE, DEFAULT_REPEAT_MODE),
                 )
             }
         } catch (_: Exception) {

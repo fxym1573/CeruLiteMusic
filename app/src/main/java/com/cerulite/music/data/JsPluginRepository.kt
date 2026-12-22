@@ -17,12 +17,16 @@ import com.cerulite.music.data.plugin.v3.V3SongMapper
 import com.cerulite.music.data.plugin.v3.V3TrackPage
 import com.cerulite.music.data.plugin.v3.providerIds
 import com.cerulite.music.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -473,10 +477,61 @@ object JsPluginRepository {
                 put("singer", dataObj.optString("singer").ifBlank { song.artist })
             }
             return try {
-                val root = V3ActionRegistry.invoke(plugin.id, "track.quality-sizes", input)
-                    ?: return emptyMap()
-                val sizesObj = root.optJSONObject("sizes") ?: return emptyMap()
-                if (sizesObj.length() == 0) return emptyMap()
+                // 先查能力声明，避免对未注册 action 发起必然失败的 RPC。
+                val root = if ("track.quality-sizes" in V3RuntimeState.actions(plugin.id)) {
+                    runCatching {
+                        V3ActionRegistry.invoke(plugin.id, "track.quality-sizes", input)
+                    }.onFailure {
+                        android.util.Log.w(
+                            "QualitySizeProbe",
+                            "track.quality-sizes 调用失败 song=${song.title}",
+                            it,
+                        )
+                    }.getOrNull()
+                } else null
+                val sizesObj = root?.optJSONObject("sizes")
+                if (sizesObj == null || sizesObj.length() == 0) {
+                    // 汽水等音源：插件不提供 track.quality-sizes 且搜索结果不带 sizeBytes。
+                    // 退而按各档位 resolve 返回的 stream.contentLength 补出大小，分批并发避免限流。
+                    val qualities = song.availableQualities.map { it.value }.distinct()
+                    android.util.Log.i(
+                        "QualitySizeProbe",
+                        "V3 兜底补查 song=${song.title} provider=${song.providerId} plugin=${plugin.id} qualities=$qualities",
+                    )
+                    if (qualities.isEmpty()) return emptyMap()
+                    val sizes = linkedMapOf<String, SongQuality>()
+                    coroutineScope {
+                        qualities.chunked(5).forEach { batch ->
+                            batch.map { quality ->
+                                async(Dispatchers.IO) {
+                                    runCatching {
+                                        V3ProviderRegistry.resolve(plugin.id, song.providerId, ref, quality)
+                                    }.onFailure {
+                                        android.util.Log.w(
+                                            "QualitySizeProbe",
+                                            "resolve 异常 $quality song=${song.title}",
+                                            it,
+                                        )
+                                    }.getOrNull()
+                                }
+                            }.awaitAll().forEachIndexed { index, media ->
+                                val bytes = media?.contentLength ?: 0L
+                                android.util.Log.i(
+                                    "QualitySizeProbe",
+                                    "resolve ${batch[index]} ok=${media?.ok} bytes=$bytes failure=${media?.failure?.message}",
+                                )
+                                // 保留全部档位：resolve 成功的显示实际大小，失败的仍显示“大小未知”，
+                                // 避免 liveSizes 替换 options 时把不支持的档位整个抹掉。
+                                sizes[batch[index]] = SongQuality(
+                                    value = batch[index],
+                                    sizeBytes = bytes.takeIf { media?.ok == true } ?: 0L,
+                                )
+                            }
+                        }
+                    }
+                    android.util.Log.i("QualitySizeProbe", "V3 兜底补查结果 count=${sizes.size}")
+                    return sizes
+                }
                 val labelsObj = root.optJSONObject("sizeLabels") ?: JSONObject()
                 val qualityLabelsObj = root.optJSONObject("labels") ?: JSONObject()
                 val values = mutableListOf<String>()
@@ -501,7 +556,10 @@ object JsPluginRepository {
                     }
                 }
                 result
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                android.util.Log.w("QualitySizeProbe", "音质大小补查异常 song=${song.title}", e)
                 AppLogger.verbose(context, "JsPluginRepository", "音质大小补查失败: ${song.title}")
                 emptyMap()
             }
@@ -1399,6 +1457,25 @@ object JsPluginRepository {
     private val lyricCache = ConcurrentHashMap<String, PluginLyrics>()
     private val lyricInflight = ConcurrentHashMap<String, Deferred<PluginLyrics?>>()
 
+    // 下载弹窗音质大小补查：10 档逐个 resolve 需数秒，不能绑定弹窗的 Compose 协程，
+    // 否则用户提前关闭弹窗触发 LeftCompositionCancellationException，已查到的大小全部作废。
+    // 独立作用域补查 + 按歌曲缓存，首次打开等结果，再次打开秒显。
+    private val qualitySizeCache = object : LinkedHashMap<String, Map<String, SongQuality>>() {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Map<String, SongQuality>>?,
+        ): Boolean = size > 128
+    }
+    private val qualitySizeInflight = ConcurrentHashMap<String, CompletableDeferred<Map<String, SongQuality>>>()
+
+    private fun qualitySizeKey(song: Song): String = listOf(
+        song.pluginId,
+        song.providerId,
+        song.resourceRef.ifBlank { song.uri },
+    ).joinToString("|")
+
+    fun cachedQualitySizes(song: Song): Map<String, SongQuality>? =
+        synchronized(qualitySizeCache) { qualitySizeCache[qualitySizeKey(song)] }
+
     private fun lyricKey(song: Song): String = listOf(
         song.pluginId,
         song.providerId,
@@ -1543,7 +1620,30 @@ object JsPluginRepository {
         if (song.sourceType != SongSource.PLUGIN || song.pluginId.isBlank()) return emptyMap()
         val plugin = all(context).firstOrNull { it.id == song.pluginId && it.enabled }
             ?: return emptyMap()
-        return discoveryFor(plugin)?.qualitySizes(context, plugin, song) ?: emptyMap()
+        val key = qualitySizeKey(song)
+        cachedQualitySizes(song)?.let { return it }
+        val deferred = qualitySizeInflight.getOrPut(key) {
+            CompletableDeferred<Map<String, SongQuality>>().also { pending ->
+                // 脱离弹窗的 Compose 协程作用域：关闭弹窗不会取消补查，结果写入缓存供下次打开直接使用。
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    val result = runCatching {
+                        discoveryFor(plugin)?.qualitySizes(context.applicationContext, plugin, song)
+                            ?: emptyMap()
+                    }.getOrDefault(emptyMap())
+                    if (result.isNotEmpty()) {
+                        synchronized(qualitySizeCache) { qualitySizeCache[key] = result }
+                    }
+                    pending.complete(result)
+                    qualitySizeInflight.remove(key, pending)
+                }
+            }
+        }
+        val result = deferred.await()
+        android.util.Log.i(
+            "QualitySizeProbe",
+            "qualitySizesForSong song=${song.title} provider=${song.providerId} result=${result.map { "${it.key}=${it.value.sizeBytes}" }}",
+        )
+        return result
     }
 
     /**

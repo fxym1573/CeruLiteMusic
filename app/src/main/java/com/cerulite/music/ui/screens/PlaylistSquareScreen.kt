@@ -62,12 +62,12 @@ import com.cerulite.music.data.PluginPlaylist
 import com.cerulite.music.ui.components.CategoryChip
 import com.cerulite.music.ui.components.PlatformChip
 import com.cerulite.music.ui.theme.Brand
+import com.cerulite.music.ui.theme.SurfaceMuted
 import com.cerulite.music.util.AppLogger
 import com.cerulite.music.util.PlatformNames
 import androidx.compose.runtime.livedata.observeAsState
 
 private val ChipTeal = Color(0xFF4E9E9B)
-private val ChipGray = Color(0xFFF2F3F5)
 
 private data class SquarePlatform(val id: String, val label: String)
 
@@ -142,7 +142,7 @@ fun PlaylistSquareScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = ChipGray,
+                color = SurfaceMuted,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),

@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cerulite.music.ui.theme.AppTheme
 
 /**
  * 可复用的「播放全部」按钮。默认深色半透明胶囊样式，适用于封面渐变之上。
@@ -33,7 +34,7 @@ fun PlayAllButton(
     count: Int? = null,
     enabled: Boolean = true,
     text: String = "播放全部",
-    containerColor: Color = Color.Black.copy(alpha = 0.55f),
+    containerColor: Color = AppTheme.palette.playAllBg,
     contentColor: Color = Color.White,
 ) {
     Surface(

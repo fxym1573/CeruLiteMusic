@@ -1,6 +1,7 @@
 package com.cerulite.music.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +75,7 @@ import com.cerulite.music.data.SongSource
 import com.cerulite.music.player.CrossSourceResolver
 import com.cerulite.music.player.PlaybackResolver
 import com.cerulite.music.player.PlayerRepository
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.ui.theme.BrandDark
 import com.cerulite.music.ui.theme.Ink
@@ -187,12 +189,18 @@ fun MiniPlayer(
         mutableStateOf(song?.let { store.contains(PlaylistStore.FAVORITES_ID, it.id) } ?: false)
     }
 
+    val palette = AppTheme.palette
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 14.dp,
+            .clickable { onClick() }
+            .then(
+                if (palette.miniPlayerBorder != null) {
+                    Modifier.border(1.dp, palette.miniPlayerBorder, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                } else Modifier,
+            ),
+        color = palette.miniPlayerColor,
+        shadowElevation = if (palette.miniPlayerBorder == null) 14.dp else 0.dp,
         tonalElevation = 0.dp,
     ) {
         Column {
@@ -551,7 +559,12 @@ fun SongActionsDialog(
                 if (displayOptions.isEmpty()) {
                     Text(stringResource(R.string.download_no_quality))
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         displayOptions.forEach { option ->
                             val selected = option.value == selectedQuality
                             Surface(

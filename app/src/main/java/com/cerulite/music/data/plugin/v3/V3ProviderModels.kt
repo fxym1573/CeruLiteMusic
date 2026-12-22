@@ -155,6 +155,8 @@ data class V3ResolvedMedia(
     val decryptFormat: String = "",
     // 插件从实际播放地址反推的真实档位；为空表示插件未提供，宿主回退到请求档位。
     val actualQuality: String = "",
+    // 音频流总字节数（如汽水 qs.cenc 探测出的 contentLength），用于下载弹窗补查档位大小。
+    val contentLength: Long = 0L,
     val failure: V3PlaybackFailure? = null,
     val raw: String = "{}",
 ) {
@@ -177,10 +179,16 @@ data class V3ResolvedMedia(
                 // 兼容新版 streams.transform 协议：加密密钥从 stream.info.ekey 提取，
                 // 映射到宿主已有的 QMC 解密链路（decryptKey/decryptFormat）。
                 val streamJson = json.optJSONObject("stream")
+                val streamTransform = streamJson?.optString("transform", "").orEmpty()
                 val decryptKey = json.optString("decryptKey", "")
                     .ifBlank { streamJson?.optJSONObject("info")?.optString("ekey", "").orEmpty() }
                 val decryptFormat = json.optString("decryptFormat", "")
-                    .ifBlank { contentTypeToFormat(streamJson?.optString("contentType", "").orEmpty()) }
+                    .ifBlank {
+                        // 新版汽水使用 qs.cenc 流变换，contentType 是 audio/mp4 而非 "cenc"，
+                        // 不能映射成 m4a 误入 QMC v2 分支。
+                        if (streamTransform.equals("qs.cenc", ignoreCase = true)) "cenc"
+                        else contentTypeToFormat(streamJson?.optString("contentType", "").orEmpty())
+                    }
                 return V3ResolvedMedia(
                     ok = true,
                     url = json.optString("url"),
@@ -190,6 +198,9 @@ data class V3ResolvedMedia(
                     decryptKey = decryptKey,
                     decryptFormat = decryptFormat,
                     actualQuality = json.optString("actualQuality", ""),
+                    contentLength = json.optLong("contentLength", 0L)
+                        .takeIf { it > 0L }
+                        ?: (streamJson?.optLong("contentLength", 0L) ?: 0L),
                     raw = json.toString(),
                 )
             }

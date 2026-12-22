@@ -845,6 +845,33 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
     if (result && result.bodyEncoding === 'base64') {
       body = base64ToArrayBuffer(body);
     }
+    // 汽水 CENC：music/encrypt/url 返回 {url, ekey(32位hex cek)}，
+    // 插件会把它转成内部 qs.cenc 变换的 stream.info.id，宿主无法从 resolve 结果拿到 cek。
+    // 这里在网络响应层截获原始 cek，按播放 URL 缓存供 DecryptingDataSource 流式解密。
+    // 宿主对 JSON 响应会把 body 解析成对象而非字符串，两种形态都要兼容。
+    try {
+      var __enc = null;
+      if (typeof body === 'string' && body.indexOf('ekey') >= 0) {
+        __enc = JSON.parse(body);
+      } else if (body && typeof body === 'object' && !(body instanceof ArrayBuffer)) {
+        __enc = body;
+      }
+      if (__enc) {
+        var __url = __enc.url || (__enc.data && __enc.data.url);
+        var __cek = __enc.ekey || (__enc.data && __enc.data.ekey);
+        if (typeof __url === 'string' && typeof __cek === 'string' && /^[a-f\d]{32}$/i.test(__cek.trim())) {
+          var __cekHex = __cek.trim();
+          rpc('streams', 'cacheCencKey', { url: __url, cek: __cekHex }).catch(noop);
+          // 插件 resolve 会经 new URL() 规范化地址，缓存规范化形式以匹配后续解析结果。
+          try {
+            var __canonical = new URL(__url).href;
+            if (__canonical !== __url) {
+              rpc('streams', 'cacheCencKey', { url: __canonical, cek: __cekHex }).catch(noop);
+            }
+          } catch (e) {}
+        }
+      }
+    } catch (e) {}
     return {
       status: result && result.status,
       headers: (result && result.headers) || {},

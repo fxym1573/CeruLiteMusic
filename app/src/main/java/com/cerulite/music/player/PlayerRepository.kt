@@ -113,32 +113,62 @@ object PlayerRepository {
             c.play()
         }
     }
+    /** 单首在线流 seek 回开头仍停在 ENDED 时的重建重试次数。 */
+    private var endedRecoveryAttempts = 0
+
+    /**
+     * 本 App 的播放模式只有列表循环 / 单曲循环 / 随机，没有「播完即停」。
+     * Media3 默认 repeatMode=OFF，若队列由旧存档或 setMediaItems 恢复出 OFF，
+     * 会出现 UI 显示列表循环但播完暂停。统一把 OFF 纠正为列表循环。
+     */
+    private fun ensureLoopMode(mediaController: MediaController) {
+        if (mediaController.repeatMode == Player.REPEAT_MODE_OFF) {
+            mediaController.repeatMode = Player.REPEAT_MODE_ALL
+        }
+    }
+
     /**
      * 列表循环 / 单曲循环回绕兜底：Media3 在慢解析、状态切换等场景下，
-     * 播到 STATE_ENDED 后偶尔不会自动前进（列表循环不回第一首）。
-     * 延迟 1s 后若仍停在 ENDED 且用户仍期望播放，则主动 seek 回开头并重播。
+     * 播到 STATE_ENDED 后偶尔不会自动前进（列表循环不回第一首、单首在线单曲播完变暂停）。
+     * 延迟 800ms 后若仍停在 ENDED 且用户仍期望播放，则主动 seek 回开头并重播；
+     * 若单曲在线流 seek 后仍停在 ENDED，则重建当前 media item 强制重新解析拉取。
      */
     private val endedRecoveryRunnable = Runnable {
         val c = controller
         if (c == null || !wantToPlay) return@Runnable
         if (c.playbackState != Player.STATE_ENDED) return@Runnable
         if (c.mediaItemCount == 0) return@Runnable
-        // 非循环模式（列表播完即停）交给 Media3 自己处理，不强行重播。
-        if (c.repeatMode == Player.REPEAT_MODE_OFF) return@Runnable
+        ensureLoopMode(c)
         val ctx = appContext ?: return@Runnable
+        val attempt = endedRecoveryAttempts
+        endedRecoveryAttempts = (attempt + 1).coerceAtMost(2)
         AppLogger.verbose(
             ctx, "PlaybackDiag",
-            "ENDED 未自动循环，主动回绕 repeat=${c.repeatMode} " +
+            "ENDED 未自动循环，主动回绕 repeat=${c.repeatMode} attempt=$attempt " +
                 "item=${c.currentMediaItemIndex}/${c.mediaItemCount}",
         )
-        when (c.repeatMode) {
-            Player.REPEAT_MODE_ONE -> c.seekToDefaultPosition(c.currentMediaItemIndex)
-            else -> c.seekToDefaultPosition(0)
+        if (attempt == 0) {
+            when (c.repeatMode) {
+                Player.REPEAT_MODE_ONE -> c.seekToDefaultPosition(c.currentMediaItemIndex)
+                else -> c.seekToDefaultPosition(0)
+            }
+            c.play()
+        } else if (c.mediaItemCount == 1) {
+            // 单首在线流播完后 MediaPeriod 可能已结束，单纯 seek 无法重新起播，
+            // 重新 setMediaItem 会重建 MediaSource 并重新走 ResolvingDataSource 解析。
+            val item = c.currentMediaItem ?: return@Runnable
+            c.setMediaItem(item, 0L)
+            c.prepare()
+            c.play()
+        } else {
+            c.seekToDefaultPosition(0)
+            c.play()
         }
-        c.play()
         fadeIn()
         // 回绕后 position 归零，同步重置观察值，避免被误判为下一次回绕。
         lastProgressPosition = 0L
+        handler.removeCallbacks(resumePlaybackRunnable)
+        handler.postDelayed(resumePlaybackRunnable, 400L)
     }
 
     /**
@@ -166,12 +196,74 @@ object PlayerRepository {
     }
 
     private fun ensureTraceFor(song: Song) {
-        val snapshot = PlaybackTraceStore.snapshot()
-        if (snapshot.firstOrNull()?.songName == song.title) return
-        val trace = PlaybackTraceStore.begin(song.title, song.providerId.ifBlank { "local" })
+        val provider = song.providerId.ifBlank { "local" }
+        fun traceProvider(trace: com.cerulite.music.player.PlaybackTrace): String =
+            trace.targetSource.takeIf { it.isNotBlank() } ?: trace.source
+
+        val all = PlaybackTraceStore.snapshot()
+        val latest = all.firstOrNull()
+        // 优先复用「同歌名 + 同来源」的最新 trace：playOne / PlaybackService / PlaybackResolver
+        // 已经往这条 trace 写了完整解析步骤，绝不能再 begin 一条只有 1 个步骤的空壳把它顶掉。
+        val matched = all.firstOrNull { it.songName == song.title && traceProvider(it) == provider }
+        if (matched != null) {
+            // 换源后歌名相同但平台不同时，在真实 trace 上补一条换源记录。
+            val latestProvider = latest?.let(::traceProvider).orEmpty()
+            if (latest != null && latest.songName == song.title && latestProvider != provider) {
+                PlaybackTraceStore.step(
+                    matched, "已换源", "success",
+                    "由 ${com.cerulite.music.util.PlatformNames.displayName(latestProvider)} 切换至 ${com.cerulite.music.util.PlatformNames.displayName(provider)}",
+                    source = song.providerId,
+                    pluginId = song.pluginId,
+                    elapsedMs = matched.elapsedMs,
+                )
+            }
+            if (matched.status != PlaybackTraceStore.Status.PLAYING.name.lowercase()) {
+                PlaybackTraceStore.status(matched, PlaybackTraceStore.Status.PLAYING, matched.elapsedMs)
+            }
+            return
+        }
+        val trace = PlaybackTraceStore.begin(song.title, provider)
         PlaybackTraceStore.target(trace, song.providerId, song.pluginId, song.quality)
-        PlaybackTraceStore.step(trace, "开始播放", "success", if (song.sourceType == SongSource.LOCAL) "本地音乐" else "在线音源")
+        PlaybackTraceStore.step(
+            trace, "开始播放", "success",
+            if (song.sourceType == SongSource.LOCAL) "本地音乐" else "在线音源",
+        )
         PlaybackTraceStore.status(trace, PlaybackTraceStore.Status.PLAYING, 0L)
+    }
+
+    /**
+     * 换源开始时新建一条干净的来源链路：首步记「已换源」，随后把换源后平台的
+     * 真实解析步骤（开始解析 / 插件已就绪 / 音质候选 / 音频就绪…）写进同一条 trace，
+     * 不混入原平台失败的旧步骤。
+     */
+    private fun beginSwitchTrace(origin: Song, candidate: Song): com.cerulite.music.player.PlaybackTrace {
+        val from = origin.providerId.ifBlank { "local" }
+        val to = candidate.providerId.ifBlank { "local" }
+        val names = com.cerulite.music.util.PlatformNames
+        val trace = PlaybackTraceStore.begin(candidate.title, from)
+        PlaybackTraceStore.target(trace, candidate.providerId, candidate.pluginId, "")
+        PlaybackTraceStore.step(
+            trace, "已换源", "success",
+            "由 ${names.displayName(from)} 切换至 ${names.displayName(to)}",
+            source = candidate.providerId,
+            pluginId = candidate.pluginId,
+            elapsedMs = 0L,
+        )
+        return trace
+    }
+
+    /** 换源解析/替换结束后补齐目标音质与最终状态。 */
+    private fun finishSwitchTrace(
+        trace: com.cerulite.music.player.PlaybackTrace,
+        resolved: Song,
+        ok: Boolean,
+    ) {
+        PlaybackTraceStore.target(trace, resolved.providerId, resolved.pluginId, resolved.quality)
+        PlaybackTraceStore.status(
+            trace,
+            if (ok) PlaybackTraceStore.Status.PLAYING else PlaybackTraceStore.Status.FAILED,
+            trace.elapsedMs,
+        )
     }
 
     private val listener = object : Player.Listener {
@@ -197,6 +289,7 @@ object PlayerRepository {
             }
             // 慢解析后 READY 但 playWhenReady 被重置为 false 时，补一次播放。
             if (playbackState == Player.STATE_READY) {
+                endedRecoveryAttempts = 0
                 handler.removeCallbacks(resumePlaybackRunnable)
                 handler.post(resumePlaybackRunnable)
                 // 已真正前进到下一首，取消 ENDED 兜底。
@@ -205,7 +298,7 @@ object PlayerRepository {
             // 播完停在 ENDED 却没自动循环时，延迟兜底回绕。
             if (playbackState == Player.STATE_ENDED) {
                 handler.removeCallbacks(endedRecoveryRunnable)
-                handler.postDelayed(endedRecoveryRunnable, 1_000L)
+                handler.postDelayed(endedRecoveryRunnable, 800L)
             }
             publish()
         }
@@ -237,6 +330,7 @@ object PlayerRepository {
                 )
             }
             publish()
+            endedRecoveryAttempts = 0
             // 列表循环回到同一首、单曲循环重播等场景，reason 可能是 REPEAT 而非 AUTO/SEEK。
             // applyTailFade 已在临近结尾把音量淡到 0，必须在这里无条件恢复，
             // 否则第二次播放进度/歌词在走但没有声音（暂停再播放才正常）。
@@ -286,6 +380,7 @@ object PlayerRepository {
                     val mediaController = future.get()
                     controller = mediaController
                     mediaController.addListener(listener)
+                    ensureLoopMode(mediaController)
                     SongRegistry.registerAll(savedQueue.songs)
                     restoreQueue(mediaController, savedQueue)
                     connected.postValue(true)
@@ -461,7 +556,12 @@ object PlayerRepository {
             for (candidate in candidates) {
                 if (!isCrossSourceCurrent(originId)) break
                 if (!attempted.add(candidate.key)) continue
-                val resolved = CrossSourceResolver.resolveCandidate(context, candidate) ?: continue
+                val switchTrace = beginSwitchTrace(failedSong, candidate.song)
+                val resolved = CrossSourceResolver.resolveCandidate(context, candidate, trace = switchTrace)
+                if (resolved == null) {
+                    PlaybackTraceStore.status(switchTrace, PlaybackTraceStore.Status.FAILED, switchTrace.elapsedMs)
+                    continue
+                }
                 val ok = replaceAndPlay(
                     resolved, targetIndex, failedPosition, shouldResume,
                     keepQueue = true,
@@ -469,6 +569,7 @@ object PlayerRepository {
                 if (ok) {
                     crossSourceOriginId[resolved.id] = originId
                     SongRegistry.register(resolved)
+                    finishSwitchTrace(switchTrace, resolved, ok = true)
                     AppLogger.verbose(
                         context, TAG,
                         "换源成功：${failedSong.title} -> ${candidate.label}",
@@ -476,6 +577,8 @@ object PlayerRepository {
                     Toast.makeText(context, "已换源：${candidate.label}", Toast.LENGTH_SHORT).show()
                     switched = true
                     break
+                } else {
+                    PlaybackTraceStore.status(switchTrace, PlaybackTraceStore.Status.FAILED, switchTrace.elapsedMs)
                 }
             }
             if (!switched && isCrossSourceCurrent(originId)) {
@@ -526,8 +629,10 @@ object PlayerRepository {
         val shouldResume = mediaController.playWhenReady
         scope.launch {
             Toast.makeText(context, "正在切换音源…", Toast.LENGTH_SHORT).show()
-            val resolved = CrossSourceResolver.resolveCandidate(context, candidate)
+            val switchTrace = beginSwitchTrace(originSong, candidate.song)
+            val resolved = CrossSourceResolver.resolveCandidate(context, candidate, trace = switchTrace)
             if (resolved == null) {
+                PlaybackTraceStore.status(switchTrace, PlaybackTraceStore.Status.FAILED, switchTrace.elapsedMs)
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, "该音源暂时无法播放", Toast.LENGTH_SHORT).show()
                 }
@@ -540,8 +645,10 @@ object PlayerRepository {
                     crossSourceAttempted.getOrPut(originId) { mutableSetOf() }.add(candidate.key)
                     crossSourceOriginId[resolved.id] = originId
                     SongRegistry.register(resolved)
+                    finishSwitchTrace(switchTrace, resolved, ok = true)
                     Toast.makeText(context, "已换源：${candidate.label}", Toast.LENGTH_SHORT).show()
                 } else {
+                    PlaybackTraceStore.status(switchTrace, PlaybackTraceStore.Status.FAILED, switchTrace.elapsedMs)
                     Toast.makeText(context, "切换失败", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -672,6 +779,7 @@ object PlayerRepository {
                 AppLogger.verbose(context, TAG, "playAll registerAll 完成")
                 val items = playableSongs.map { it.toMediaItem() }
                 AppLogger.verbose(context, TAG, "playAll toMediaItem 完成 items=${items.size}")
+                ensureLoopMode(mediaController)
                 mediaController.setMediaItems(items, index, 0L)
                 AppLogger.verbose(context, TAG, "playAll setMediaItems 完成 countNow=${mediaController.mediaItemCount}")
                 wantToPlay = true
@@ -705,6 +813,7 @@ object PlayerRepository {
         }
         PlaybackHistoryStore.record(context, song)
         resetTranscodeFallback(song)
+        ensureLoopMode(mediaController)
         val traceStart = System.currentTimeMillis()
         val trace = PlaybackTraceStore.begin(song.title, song.providerId.ifBlank { "local" })
         val existingIndex = findExistingQueueIndex(mediaController, song)
@@ -1047,7 +1156,8 @@ object PlayerRepository {
             return
         }
         val index = saved.currentIndex.coerceIn(songs.indices)
-        val repeatMode = saved.repeatMode.coerceIn(0, 2)
+        // 旧存档可能存了 REPEAT_MODE_OFF(0)，这里归一为列表循环，和界面三种模式一致。
+        val repeatMode = saved.repeatMode.coerceIn(1, 2)
         AppLogger.verbose(context, "PlayerRepository", "restoreQueue count=${songs.size} index=$index position=${saved.positionMs}")
         suppressPersist = true
         try {

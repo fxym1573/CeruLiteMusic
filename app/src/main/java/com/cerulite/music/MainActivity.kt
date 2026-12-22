@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.core.content.ContextCompat
+import com.cerulite.music.data.AppStyleStore
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.CeruLiteApp
@@ -34,7 +36,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         AppLogger.verbose(this, "MainActivity", "应用启动")
         setContent {
-            CeruLiteTheme {
+            val appStyle by AppStyleStore.state(this).collectAsState()
+            CeruLiteTheme(style = appStyle) {
                 var showSplash by remember { mutableStateOf(true) }
                 if (showSplash) {
                     SplashScreen(onFinished = { showSplash = false })

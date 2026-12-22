@@ -30,6 +30,7 @@ import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongRegistry
 import com.cerulite.music.ui.components.SongRow
 import com.cerulite.music.ui.components.rememberSongs
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.ui.theme.BrandDeep
 
@@ -90,7 +91,7 @@ fun FavoritesScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) Color(0xFFE8F8EF) else Color.Transparent)
+                        .background(if (selected) Brand.copy(alpha = 0.16f) else Color.Transparent)
                         .clickable { selectedTab = index }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
@@ -106,14 +107,14 @@ fun FavoritesScreen(
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) Brand else Color(0xFFD9DEE6)),
+                                .background(if (selected) Brand else MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = tab.count.toString(),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.White else Color(0xFF8B939D),
+                                color = if (selected) AppTheme.palette.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -176,7 +177,7 @@ private fun FavoriteEmptyState(
             modifier = Modifier
                 .size(92.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFE8F8EF)),
+                .background(Brand.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -198,7 +199,7 @@ private fun FavoriteEmptyState(
             Text(
                 text = hint,
                 fontSize = 12.sp,
-                color = Color(0xFF9AA1AB),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

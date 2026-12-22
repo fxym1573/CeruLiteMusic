@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cerulite.music.ui.theme.AppTheme
 
 /**
  * 平台胶囊 —— 所有平台选择/筛选胶囊共用此组件。
@@ -35,9 +36,10 @@ fun PlatformChip(
     textColor: Color? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = AppTheme.palette
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+        color = if (selected) palette.chipSelectedBg else colors.surfaceVariant,
         modifier = modifier
             .then(if (minWidth != androidx.compose.ui.unit.Dp.Unspecified) Modifier.widthIn(min = minWidth) else Modifier)
             .clickable(onClick = onClick),
@@ -51,7 +53,7 @@ fun PlatformChip(
         ) {
             Text(
                 text = label,
-                color = textColor ?: if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                color = textColor ?: if (selected) palette.chipSelectedText else colors.onSurfaceVariant,
                 fontSize = 13.sp,
                 lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -63,7 +65,7 @@ fun PlatformChip(
                 Icon(
                     Icons.Filled.ArrowDropDown,
                     contentDescription = null,
-                    tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    tint = if (selected) palette.chipSelectedText else colors.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -84,9 +86,10 @@ fun CategoryChip(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = AppTheme.palette
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+        color = if (selected) palette.chipSelectedBg else colors.surfaceVariant,
         modifier = modifier.clickable(onClick = onClick),
     ) {
         Row(
@@ -95,7 +98,7 @@ fun CategoryChip(
         ) {
             Text(
                 text = label,
-                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                color = if (selected) palette.chipSelectedText else colors.onSurfaceVariant,
                 fontSize = 13.sp,
                 lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -106,7 +109,7 @@ fun CategoryChip(
                 Icon(
                     Icons.Filled.LocalFireDepartment,
                     contentDescription = null,
-                    tint = if (selected) colors.onPrimaryContainer else Color(0xFFFF7043),
+                    tint = if (selected) palette.chipSelectedText else palette.accent,
                     modifier = Modifier.size(14.dp),
                 )
             }

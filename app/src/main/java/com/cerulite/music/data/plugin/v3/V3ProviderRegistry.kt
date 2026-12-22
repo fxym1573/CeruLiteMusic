@@ -99,7 +99,30 @@ object V3ProviderRegistry {
             .put(operation("resolve"))
             .toString()
         val response = V3SandboxManager.callProvider(pluginId, providerId, "tracks.resolve", args)
-        return V3ResolvedMedia.fromJson(runCatching { JSONObject(response) }.getOrDefault(JSONObject()))
+        val json = runCatching { JSONObject(response) }.getOrDefault(JSONObject())
+        val media = V3ResolvedMedia.fromJson(json)
+        // 汽水新版 qs.cenc 流变换只在插件内部保留 cek（stream.info.id 是内存 token），
+        // 宿主从 http 响应层缓存的原始 cek 补回 decryptKey，再交给 CencStreamCipher 流式解密。
+        val isCenc = json.optJSONObject("stream")?.optString("transform", "").orEmpty()
+            .equals("qs.cenc", ignoreCase = true) ||
+            media.decryptFormat.equals("cenc", ignoreCase = true)
+        var cek = if (isCenc && media.decryptKey.isBlank()) V3RuntimeState.cencKeyFor(media.url) else null
+        // cacheCencKey 是 fire-and-forget RPC，极端情况下可能略晚于 resolve 回调到达，短暂等待即可。
+        if (cek == null && isCenc && media.decryptKey.isBlank()) {
+            repeat(5) {
+                kotlinx.coroutines.delay(80)
+                cek = V3RuntimeState.cencKeyFor(media.url)
+                if (cek != null) return@repeat
+            }
+        }
+        if (cek != null) {
+            Log.i("V3ProviderRegistry", "汽水 CENC 密钥已补回 url=${media.url.take(100)}")
+            return media.copy(decryptKey = cek, decryptFormat = "cenc")
+        }
+        if (isCenc && media.decryptKey.isBlank()) {
+            Log.w("V3ProviderRegistry", "汽水 CENC 缺少 cek，流无法正常解密 url=${media.url.take(100)}")
+        }
+        return media
     }
 
     suspend fun lyrics(

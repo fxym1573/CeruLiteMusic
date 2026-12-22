@@ -25,7 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,11 +44,12 @@ fun PlaybackTraceDialog(
     song: Song,
     onDismiss: () -> Unit,
 ) {
-    val traces = remember { PlaybackTraceStore.snapshot() }
+    val traces by PlaybackTraceStore.traces.observeAsState(emptyList())
     val colors = MaterialTheme.colorScheme
-    val currentSongTrace = remember(traces, song.title) {
-        traces.firstOrNull { it.songName == song.title } ?: traces.firstOrNull()
-    }
+    val currentProvider = song.providerId.ifBlank { "local" }
+    val currentSongTrace = traces.firstOrNull {
+        it.songName == song.title && (it.targetSource.takeIf { s -> s.isNotBlank() } ?: it.source) == currentProvider
+    } ?: traces.firstOrNull { it.songName == song.title } ?: traces.firstOrNull()
     val statusText = when (currentSongTrace?.status) {
         "resolving" -> "正在解析"
         "ready" -> "音频就绪"
@@ -94,7 +95,7 @@ fun PlaybackTraceDialog(
                             )
                         }
                     }
-                    itemsIndexed(currentSongTrace.steps.drop(1)) { index, step ->
+                    itemsIndexed(currentSongTrace.steps) { index, step ->
                         TraceStepItem(step = step, index = index)
                     }
                 }
@@ -198,14 +199,7 @@ private fun TraceStepItem(step: com.cerulite.music.player.TraceStep, index: Int)
     }
 }
 
-private fun platformName(source: String): String = when {
-    source.equals("local", ignoreCase = true) -> "本地音乐"
-    source.equals("netease", ignoreCase = true) || source.equals("wy", ignoreCase = true) -> "网易云音乐"
-    source.equals("qq", ignoreCase = true) || source.equals("tx", ignoreCase = true) -> "QQ音乐"
-    source.equals("kugou", ignoreCase = true) || source.equals("kg", ignoreCase = true) -> "酷狗音乐"
-    source.equals("kuwo", ignoreCase = true) || source.equals("kw", ignoreCase = true) -> "酷我音乐"
-    source.equals("bilibili", ignoreCase = true) || source.equals("bili", ignoreCase = true) -> "哔哩哔哩"
-    else -> source
-}
+private fun platformName(source: String): String =
+    com.cerulite.music.util.PlatformNames.displayName(source).ifBlank { source }
 
 private fun pluginName(id: String): String = id

@@ -33,16 +33,23 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
+import com.cerulite.music.data.AppStyle
+import com.cerulite.music.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
     val context = LocalContext.current
     val darkTheme = isSystemInDarkTheme()
-    val bg = if (darkTheme) Color(0xFF121212) else Color(0xFFFFFFFF)
-    val textPrimary = if (darkTheme) Color(0xFFF2F4F7) else Color(0xFF333333)
-    val textSecondary = if (darkTheme) Color(0xFF9AA1AB) else Color(0xFF666666)
-    val textDisabled = if (darkTheme) Color(0xFF6B7078) else Color(0xFFCCCCCC)
+    val palette = AppTheme.palette
+    val styled = palette.style != AppStyle.ORIGINAL
+    val bg = if (styled) palette.rootGradient.first() else if (darkTheme) Color(0xFF121212) else Color(0xFFFFFFFF)
+    val textPrimary = if (styled) palette.ink else if (darkTheme) Color(0xFFF2F4F7) else Color(0xFF333333)
+    val textSecondary = if (styled) palette.inkMuted else if (darkTheme) Color(0xFF9AA1AB) else Color(0xFF666666)
+    val textDisabled = if (styled) palette.inkMuted else if (darkTheme) Color(0xFF6B7078) else Color(0xFFCCCCCC)
+    val splashBrush = Brush.linearGradient(
+        if (styled) palette.splashGradient else listOf(Color(0xFF42D392), Color(0xFF647EFF)),
+    )
 
     var progress by remember { mutableFloatStateOf(0f) }
     var loadingText by remember { mutableStateOf("正在初始化核心服务...") }
@@ -178,7 +185,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                 fontSize = 38.sp,
                 fontWeight = FontWeight.ExtraBold,
                 style = TextStyle(
-                    brush = Brush.linearGradient(listOf(Color(0xFF42D392), Color(0xFF647EFF))),
+                    brush = splashBrush,
                 ),
                 textAlign = TextAlign.Center,
                 letterSpacing = (-1.5).sp,
@@ -242,7 +249,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                         .fillMaxWidth(fraction = progress / 100f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF42D392), Color(0xFF647EFF)))),
+                        .background(splashBrush),
                 )
             }
         }

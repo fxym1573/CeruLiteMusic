@@ -78,6 +78,7 @@ import com.cerulite.music.ui.components.PlayerQueuePanel
 import com.cerulite.music.ui.components.SourceSwitchSheet
 import com.cerulite.music.ui.components.rememberAudioQualities
 import com.cerulite.music.ui.components.SongActionsDialog
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.ui.theme.BrandLight
 import com.cerulite.music.util.AppLogger
@@ -326,11 +327,18 @@ fun PlayerSheet(onClose: () -> Unit, initiallyShowQueue: Boolean = false) {
         }
     }
 
+    val palette = AppTheme.palette
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight()
-            .background(colors.background),
+            .background(
+                if (palette.style == com.cerulite.music.data.AppStyle.ORIGINAL) {
+                    Brush.verticalGradient(listOf(colors.background, colors.background))
+                } else {
+                    Brush.verticalGradient(palette.rootGradient)
+                },
+            ),
     ) {
         AsyncImage(
             model = if (customCoverEnabled) {
@@ -508,7 +516,7 @@ fun PlayerSheet(onClose: () -> Unit, initiallyShowQueue: Boolean = false) {
                                 val current = index == lyricIndex
                                 val useWordMode = wordMode && line.words.isNotEmpty()
                                 val text = if (current && useWordMode) {
-                                    buildWordHighlightedText(line.words, lyricPositionMs, colors.onSurfaceVariant)
+                                    buildWordHighlightedText(line.words, lyricPositionMs, colors.onSurfaceVariant, Brand)
                                 } else {
                                     AnnotatedString(line.text)
                                 }
@@ -577,6 +585,7 @@ fun PlayerSheet(onClose: () -> Unit, initiallyShowQueue: Boolean = false) {
                             .clip(CircleShape)
                             .background(colors.surfaceVariant),
                     ) {
+                        val shimmerColors = listOf(BrandLight, Brand, BrandLight)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(fraction)
@@ -586,7 +595,7 @@ fun PlayerSheet(onClose: () -> Unit, initiallyShowQueue: Boolean = false) {
                                     val width = size.width
                                     drawRect(
                                         brush = Brush.horizontalGradient(
-                                            colors = listOf(BrandLight, Brand, BrandLight),
+                                            colors = shimmerColors,
                                             startX = width * (gradientShift - 1f),
                                             endX = width * gradientShift,
                                         ),
@@ -734,12 +743,13 @@ private fun buildWordHighlightedText(
     words: List<com.cerulite.music.data.LyricWord>,
     positionMs: Long,
     pendingColor: androidx.compose.ui.graphics.Color,
+    highlightColor: androidx.compose.ui.graphics.Color,
 ): AnnotatedString = buildAnnotatedString {
     words.forEach { word ->
         val sung = positionMs >= word.startTimeMs
         withStyle(
             SpanStyle(
-                color = if (sung) Brand else pendingColor,
+                color = if (sung) highlightColor else pendingColor,
                 fontWeight = if (sung) FontWeight.Bold else FontWeight.Normal,
             ),
         ) {

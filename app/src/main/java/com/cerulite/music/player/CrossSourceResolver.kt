@@ -154,10 +154,14 @@ object CrossSourceResolver {
         return result.values.toList()
     }
 
-    /** 把候选解析为可播放 Song；失败返回 null。 */
-    suspend fun resolveCandidate(context: Context, candidate: Candidate): Song? =
+    /** 把候选解析为可播放 Song；失败返回 null。[trace] 非空时把换源后平台的解析步骤写入来源链路。 */
+    suspend fun resolveCandidate(
+        context: Context,
+        candidate: Candidate,
+        trace: PlaybackTrace? = null,
+    ): Song? =
         try {
-            PlaybackResolver.resolve(context, candidate.song).also {
+            PlaybackResolver.resolve(context, candidate.song, trace = trace).also {
                 AppLogger.verbose(context, TAG, "换源解析成功 label=${candidate.label} url=${it.resolvedUri?.take(80)}")
             }
         } catch (e: Exception) {

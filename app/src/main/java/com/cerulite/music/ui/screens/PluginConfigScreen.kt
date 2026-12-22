@@ -33,7 +33,10 @@ import com.cerulite.music.data.JsPlugin
 import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.data.QualityLabel
 import com.cerulite.music.data.SourceQualityStore
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
+import com.cerulite.music.ui.theme.ImportBlueSelectedBg
+import com.cerulite.music.ui.theme.SurfaceMuted
 
 private data class ProviderOption(
     val pluginId: String,
@@ -220,7 +223,7 @@ fun PluginConfigScreen(
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0xFFEDEEF0))
+                                        .background(SurfaceMuted)
                                         .clickable { pluginMenuExpanded = true }
                                         .padding(horizontal = 8.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -279,7 +282,7 @@ fun PluginConfigScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) Color(0xFFEAF2FF) else Color(0xFFF7F7F9))
+                                            .background(if (selected) ImportBlueSelectedBg else SurfaceMuted)
                                             .then(
                                                 if (selected) {
                                                     Modifier.border(1.dp, Color(0xFF5B8FF9), RoundedCornerShape(10.dp))
@@ -314,7 +317,7 @@ fun PluginConfigScreen(
                                         Text(
                                             option.name,
                                             fontSize = 12.sp,
-                                            color = if (selected) Color(0xFF3B6FE0) else colors.onSurface,
+                                            color = if (selected) if (AppTheme.dark) Color(0xFF93C5FD) else Color(0xFF3B6FE0) else colors.onSurface,
                                             maxLines = 1,
                                         )
                                     }
@@ -349,7 +352,7 @@ fun PluginConfigScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) Color(0xFFDCEBFF) else Color(0xFFF7F7F9))
+                                            .background(if (selected) ImportBlueSelectedBg else SurfaceMuted)
                                             .clickable {
                                                 selectedOption?.let {
                                                     SourceQualityStore.setQualityFor(
@@ -367,7 +370,7 @@ fun PluginConfigScreen(
                                         Text(
                                             qualityLabel(value),
                                             fontSize = 12.sp,
-                                            color = if (selected) Color(0xFF3B6FE0) else colors.onSurfaceVariant,
+                                            color = if (selected) if (AppTheme.dark) Color(0xFF93C5FD) else Color(0xFF3B6FE0) else colors.onSurfaceVariant,
                                         )
                                     }
                                 }

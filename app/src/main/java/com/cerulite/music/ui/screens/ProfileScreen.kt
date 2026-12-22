@@ -39,7 +39,7 @@ import com.cerulite.music.data.PlaybackHistoryStore
 import com.cerulite.music.data.PlaylistStore
 import com.cerulite.music.ui.components.AppUpdateDialog
 import com.cerulite.music.ui.components.rememberSongs
-import com.cerulite.music.ui.theme.Brand
+import com.cerulite.music.ui.theme.AppTheme
 
 private data class ProfileStat(val icon: ImageVector, val labelRes: Int, val count: Int, val color: Color)
 
@@ -61,6 +61,7 @@ fun ProfileScreen(
     onOpenBackup: () -> Unit = {},
     onOpenSourceConfig: () -> Unit = {},
     onOpenMoreSettings: () -> Unit = {},
+    onOpenPersonalization: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val songs = rememberSongs()
@@ -71,33 +72,36 @@ fun ProfileScreen(
     val historyCount = remember(historyVersion) { PlaybackHistoryStore.entries(context).size }
     LaunchedEffect(Unit) { PlaybackHistoryStore.ensureLoaded(context) }
     val colors = MaterialTheme.colorScheme
+    val palette = AppTheme.palette
     var showUpdateDialog by remember { mutableStateOf(false) }
 
+    val statColors = palette.profileStatColors
+    val settingColors = palette.profileSettingColors
     val stats = listOf(
-        ProfileStat(Icons.Filled.Favorite, R.string.profile_stat_favorite, favoriteCount, Color(0xFFE5484D)),
-        ProfileStat(Icons.Filled.MusicNote, R.string.profile_stat_local, songs.size, Color(0xFFE5484D)),
+        ProfileStat(Icons.Filled.Favorite, R.string.profile_stat_favorite, favoriteCount, statColors[0]),
+        ProfileStat(Icons.Filled.MusicNote, R.string.profile_stat_local, songs.size, statColors[1]),
         ProfileStat(
             Icons.Filled.PlaylistPlay,
             R.string.profile_stat_playlists,
             playlists.count { it.id != PlaylistStore.FAVORITES_ID },
-            Color(0xFF3F7FE0),
+            statColors[2],
         ),
-        ProfileStat(Icons.Filled.History, R.string.profile_history, historyCount, Color(0xFF9B59B6)),
+        ProfileStat(Icons.Filled.History, R.string.profile_history, historyCount, statColors[3]),
     )
 
     val settings = listOf(
-        ProfileSetting(Icons.Filled.Tune, R.string.profile_source, R.string.profile_source_hint, Color(0xFF5B8FF9), Color(0xFFE8F0FF)),
-        ProfileSetting(Icons.Filled.CloudSync, R.string.profile_cloud, R.string.profile_cloud_hint, Color(0xFF3BB89A), Color(0xFFE3F7F1)),
-        ProfileSetting(Icons.Filled.Storage, R.string.profile_backup, R.string.profile_backup_hint, Color(0xFFE0A23C), Color(0xFFFFF3DE)),
-        ProfileSetting(Icons.Filled.Settings, R.string.profile_settings, R.string.profile_settings_hint, Color(0xFFE57A9B), Color(0xFFFFE9F0)),
+        ProfileSetting(Icons.Filled.Tune, R.string.profile_source, R.string.profile_source_hint, settingColors[0].first, settingColors[0].second),
+        ProfileSetting(Icons.Filled.CloudSync, R.string.profile_cloud, R.string.profile_cloud_hint, settingColors[1].first, settingColors[1].second),
+        ProfileSetting(Icons.Filled.Storage, R.string.profile_backup, R.string.profile_backup_hint, settingColors[2].first, settingColors[2].second),
+        ProfileSetting(Icons.Filled.Settings, R.string.profile_settings, R.string.profile_settings_hint, settingColors[3].first, settingColors[3].second),
     )
 
     val helps = listOf(
-        ProfileSetting(Icons.Filled.Feedback, R.string.profile_feedback, R.string.profile_feedback_hint, Color(0xFF5B8FF9), Color(0xFFE8F0FF)),
-        ProfileSetting(Icons.Filled.HelpOutline, R.string.profile_faq, R.string.profile_faq_hint, Color(0xFF9B59B6), Color(0xFFF1E9FA)),
+        ProfileSetting(Icons.Filled.Feedback, R.string.profile_feedback, R.string.profile_feedback_hint, settingColors[0].first, settingColors[0].second),
+        ProfileSetting(Icons.Filled.HelpOutline, R.string.profile_faq, R.string.profile_faq_hint, settingColors[3].first, settingColors[3].second),
         ProfileSetting(
             Icons.Filled.Info, R.string.profile_about, R.string.profile_about_hint,
-            Color(0xFF3BB89A), Color(0xFFE3F7F1),
+            settingColors[1].first, settingColors[1].second,
             hintText = "v${com.cerulite.music.BuildConfig.VERSION_NAME}",
         ),
     )
@@ -115,7 +119,7 @@ fun ProfileScreen(
                 .fillMaxWidth()
                 .height(180.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF5C7FB8), Color(0xFF8FA8CC), Color(0xFFC9D6E8)))),
+                .background(Brush.linearGradient(palette.bannerGradient)),
         ) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -125,27 +129,27 @@ fun ProfileScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.9f)),
+                        .background(palette.profileHeaderAvatar),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Person, contentDescription = null, tint = Color(0xFF5C7FB8), modifier = Modifier.size(36.dp))
+                    Icon(Icons.Filled.Person, contentDescription = null, tint = palette.profileHeaderAvatarIcon, modifier = Modifier.size(36.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
                         text = stringResource(R.string.profile_login),
-                        color = Color.White,
+                        color = palette.profileHeaderText,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = stringResource(R.string.profile_login_hint),
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = palette.profileHeaderSubText,
                         fontSize = 12.sp,
                     )
                     Text(
                         text = stringResource(R.string.profile_signature),
-                        color = Color.White.copy(alpha = 0.75f),
+                        color = palette.profileHeaderSubText.copy(alpha = 0.88f),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(top = 4.dp),
                     )
@@ -156,19 +160,19 @@ fun ProfileScreen(
                     .align(Alignment.BottomEnd)
                     .padding(12.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.22f))
-                    .clickable { }
+                    .background(palette.profileHeaderText.copy(alpha = 0.12f))
+                    .clickable(onClick = onOpenPersonalization)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     Icons.Filled.Settings,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = palette.profileHeaderText,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.profile_personalize), color = Color.White, fontSize = 11.sp)
+                Text(stringResource(R.string.profile_personalize), color = palette.profileHeaderText, fontSize = 11.sp)
             }
         }
 
@@ -256,13 +260,13 @@ private fun StatEntry(stat: ProfileStat, onClick: () -> Unit) {
             text = stringResource(stat.labelRes),
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = Color(0xFF1F2329),
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(4.dp))
         Text(
             text = stat.count.toString(),
             fontSize = 13.sp,
-            color = Color(0xFF9AA1AB),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

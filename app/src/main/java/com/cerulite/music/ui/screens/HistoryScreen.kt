@@ -152,7 +152,7 @@ private fun HistoryEmptyState(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .size(92.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFF1E9FA)),
+                .background(Brand.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -173,7 +173,7 @@ private fun HistoryEmptyState(modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.history_empty_hint),
             fontSize = 12.sp,
-            color = Color(0xFF9AA1AB),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

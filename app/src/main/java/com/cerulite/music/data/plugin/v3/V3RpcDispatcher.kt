@@ -32,6 +32,19 @@ object V3RuntimeState {
     private val actionIds = ConcurrentHashMap<String, MutableSet<String>>()
     private val importerIds = ConcurrentHashMap<String, MutableSet<String>>()
     private val transformIds = ConcurrentHashMap<String, MutableSet<String>>()
+    /** 汽水 CENC：播放地址 -> 16 字节 cek（32 位 hex），由沙箱 HTTP 响应层截获。 */
+    private val cencKeys = ConcurrentHashMap<String, String>()
+
+    fun cacheCencKey(url: String, cek: String) {
+        val trimmed = cek.trim().lowercase()
+        if (url.isBlank() || !trimmed.matches(Regex("^[a-f0-9]{32}$"))) return
+        if (cencKeys.size >= 64) cencKeys.clear()
+        cencKeys[url] = trimmed
+        android.util.Log.i("V3RpcDispatcher", "汽水 CENC 密钥已缓存 url=${url.take(80)}")
+    }
+
+    fun cencKeyFor(url: String): String? = cencKeys[url]?.takeIf { it.isNotBlank() }
+
     /** 进程内去重：与电脑端 seenUpdates 一致，重启 APP 后清空，同一版本可再次提示。 */
     private val seenPluginUpdates = ConcurrentHashMap<String, Boolean>()
 
@@ -230,6 +243,10 @@ class V3RpcDispatcher(
                         "插件 ${descriptor.name} 注册流变换 $transformId",
                     )
                 }
+                JSONObject().put("ok", true)
+            }
+            "streams.cacheCencKey" -> {
+                V3RuntimeState.cacheCencKey(params.optString("url", ""), params.optString("cek", ""))
                 JSONObject().put("ok", true)
             }
             "server.serve", "server.close" -> {

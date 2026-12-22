@@ -42,6 +42,8 @@ import com.cerulite.music.data.PluginPlaylist
 import com.cerulite.music.data.Song
 import com.cerulite.music.ui.components.CoverImage
 import com.cerulite.music.ui.components.PlatformChip
+import com.cerulite.music.ui.theme.Brand
+import com.cerulite.music.ui.theme.SurfaceMuted
 import com.cerulite.music.util.AppLogger
 import com.cerulite.music.util.PlatformNames
 import com.cerulite.music.util.TimeUtils
@@ -778,7 +780,7 @@ private fun PlaylistResultRow(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFFF0F1F3)) {
+        Surface(shape = RoundedCornerShape(4.dp), color = SurfaceMuted) {
             Text(
                 text = "歌单",
                 fontSize = 11.sp,
@@ -849,7 +851,7 @@ private fun LyricResultRow(
         Spacer(Modifier.width(8.dp))
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0xFFF0F1F3),
+            color = SurfaceMuted,
         ) {
             Text(
                 text = "歌词",
@@ -1072,7 +1074,7 @@ private fun SearchResultRow(
         if (lyricLabel != null && onLyricClick != null) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color(0xFFF0F1F3),
+                color = SurfaceMuted,
                 modifier = Modifier.clickable(onClick = onLyricClick),
             ) {
                 Text(
@@ -1104,13 +1106,13 @@ private fun SearchChip(text: String, highlight: Boolean = false, onClick: () -> 
     Surface(
         modifier = Modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = if (highlight) Color(0xFFD3E9DC) else Color(0xFFEFEFEF),
+        color = if (highlight) Brand.copy(alpha = 0.16f) else SurfaceMuted,
     ) {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             fontSize = 12.sp,
-            color = if (highlight) Color(0xFF3E7A5E) else Color(0xFF333333),
+            color = if (highlight) Brand else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

@@ -3,7 +3,6 @@ package com.cerulite.music.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.data.Song
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.util.TimeUtils
 import kotlinx.coroutines.launch
@@ -38,6 +38,7 @@ fun PlayerQueuePanel(
     onRemove: (Int) -> Unit,
     onClear: () -> Unit,
     onClose: () -> Unit,
+    containerColor: Color? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -56,8 +57,8 @@ fun PlayerQueuePanel(
     }
 
     val panelShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    val darkTheme = isSystemInDarkTheme()
-    val panelColor = if (darkTheme) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.62f)
+    val panelColor = containerColor
+        ?: if (AppTheme.dark) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.62f)
     Surface(
         shape = panelShape,
         color = panelColor,

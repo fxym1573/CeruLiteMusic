@@ -46,9 +46,11 @@ import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongSort
 import com.cerulite.music.data.SongSortMode
+import com.cerulite.music.data.ScanFoldersRepository
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.components.rememberAudioQualities
 import com.cerulite.music.ui.components.rememberSongs
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import java.io.File
 
@@ -123,8 +125,10 @@ fun LibraryScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable {
-                        MusicRepository.scanAsync(context)
-                        MusicRepository.scanSelectedFoldersAsync(context)
+                        // 未添加扫描目录时不执行扫描，仅在已有目录时刷新扫描
+                        if (ScanFoldersRepository.loadPaths(context).isNotEmpty()) {
+                            MusicRepository.scanAsync(context)
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -299,9 +303,17 @@ fun LibraryScreen(
                 Spacer(Modifier.height(10.dp))
                 SongSort.LOCAL_MODES.forEach { mode ->
                     val selected = localSort.mode == mode
-                    val accent = Color(0xFF12A89D)
+                    val accent = Brand
                     Surface(
-                        color = if (selected) Color(0xFFE6F7F4) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        color = if (selected) {
+                            if (AppTheme.style == com.cerulite.music.data.AppStyle.ORIGINAL) {
+                                Color(0xFFE6F7F4)
+                            } else {
+                                Brand.copy(alpha = 0.16f)
+                            }
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -321,23 +333,23 @@ fun LibraryScreen(
                                     SongSortMode.DATE_DESC -> Icon(
                                         Icons.Filled.ArrowDownward,
                                         contentDescription = null,
-                                        tint = if (selected) accent else Color(0xFF9AA1AB),
+                                        tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     SongSortMode.DATE_ASC -> Icon(
                                         Icons.Filled.ArrowUpward,
                                         contentDescription = null,
-                                        tint = if (selected) accent else Color(0xFF9AA1AB),
+                                        tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     SongSortMode.TITLE_ASC, SongSortMode.TITLE_DESC -> Text(
                                         text = "Aa",
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (selected) accent else Color(0xFF9AA1AB),
+                                        color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     SongSortMode.ARTIST_ASC, SongSortMode.ARTIST_DESC -> Icon(
                                         Icons.Filled.Person,
                                         contentDescription = null,
-                                        tint = if (selected) accent else Color(0xFF9AA1AB),
+                                        tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     else -> Unit
                                 }

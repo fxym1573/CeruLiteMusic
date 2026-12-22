@@ -35,20 +35,36 @@ import androidx.core.content.FileProvider
 import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.QualityLabel
 import com.cerulite.music.player.PlaybackCache
+import com.cerulite.music.ui.theme.AppTheme
+import com.cerulite.music.ui.theme.BorderMuted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val SettingsContentBg = Color(0xFFF8FAFC)
-private val SettingsGroupBg = Color(0xFFFFFFFF)
-private val SettingsFeatureBg = Color(0xFFF8FAFC)
-private val SettingsBorder = Color(0xFFE2E8F0)
-private val SettingsTextPrimary = Color(0xFF1E293B)
-private val SettingsTextSecondary = Color(0xFF64748B)
-private val TdBlu = Color(0xFF366EF4)
-private val TdDanger = Color(0xFFD54941)
-private val TagBlueBg = Color(0xFFE8F3FF)
+private val SettingsContentBg: Color @Composable get() = MaterialTheme.colorScheme.background
+private val SettingsGroupBg: Color @Composable get() = MaterialTheme.colorScheme.surface
+private val SettingsFeatureBg: Color @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+private val SettingsBorder: Color @Composable get() = BorderMuted
+private val SettingsTextPrimary: Color @Composable get() = TextPrimaryCompat
+private val SettingsTextSecondary: Color @Composable get() = TextSecondaryCompat
+private val TdBlu: Color @Composable get() = AppTheme.palette.accent
+private val TdDanger: Color @Composable get() = MaterialTheme.colorScheme.error
+private val TagBlueBg: Color @Composable get() = AppTheme.palette.accent.copy(alpha = 0.16f)
+
+private val TextPrimaryCompat: Color
+    @Composable get() = if (AppTheme.style == com.cerulite.music.data.AppStyle.ORIGINAL) {
+        Color(0xFF1E293B)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+private val TextSecondaryCompat: Color
+    @Composable get() = if (AppTheme.style == com.cerulite.music.data.AppStyle.ORIGINAL) {
+        Color(0xFF64748B)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 private val QualityColors = listOf(
     Color(0xFF93B8F5),
     Color(0xFF0052D9),
@@ -450,6 +466,7 @@ private fun buildSegments(stats: List<PlaybackCache.QualityStat>): List<QualityS
 
 @Composable
 private fun DonutChart(segments: List<QualitySegment>, totalBytes: Long) {
+    val borderColor = SettingsBorder
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(96.dp)) {
         Canvas(modifier = Modifier.size(96.dp)) {
             val stroke = 18.dp.toPx()
@@ -457,7 +474,7 @@ private fun DonutChart(segments: List<QualitySegment>, totalBytes: Long) {
             val arcSize = Size(size.width - stroke, size.height - stroke)
             if (segments.isEmpty()) {
                 drawArc(
-                    color = SettingsBorder,
+                    color = borderColor,
                     startAngle = -90f,
                     sweepAngle = 360f,
                     useCenter = false,

@@ -47,6 +47,19 @@ object PlatformNames {
         return fullNamesById[id.lowercase()] ?: map(null, id)
     }
 
+    /** 平台 id 对应的展示全称（与「歌曲来源链路」弹窗一致）。 */
+    fun displayName(id: String?): String = when (id?.lowercase()) {
+        "local" -> "本地音乐"
+        "wy", "netease" -> "网易云音乐"
+        "tx", "qq" -> "QQ音乐"
+        "kg", "kugou" -> "酷狗音乐"
+        "kw", "kuwo" -> "酷我音乐"
+        "mg", "migu" -> "咪咕音乐"
+        "bili", "bilibili" -> "哔哩哔哩"
+        "qs", "qishui" -> "汽水音乐"
+        else -> fullName(id)
+    }
+
     /** 平台 id 对应的标签背景色（ARGB），未知平台用中性灰。 */
     fun tagColor(id: String?): Long =
         tagColorsById[id?.lowercase().orEmpty()] ?: 0xFF8A9099L

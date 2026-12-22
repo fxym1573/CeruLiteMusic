@@ -63,6 +63,7 @@ import com.cerulite.music.R
 import com.cerulite.music.data.JsPlugin
 import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.data.PluginSourceType
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.ui.theme.DialogGray
 import com.cerulite.music.ui.theme.DotOrange
@@ -522,7 +523,11 @@ private fun JsPluginCard(
                 .alpha(if (dimmed) 0.55f else 1f)
                 .background(
                     Brush.horizontalGradient(
-                        listOf(Color(0xFFEDF6FA), Color(0xFFEDF7F6), Color(0xFFFDFDF5)),
+                        if (AppTheme.dark) {
+                            listOf(Color(0xFF1B1B36), Color(0xFF1E1A38), Color(0xFF211B3A))
+                        } else {
+                            listOf(Color(0xFFEDF6FA), Color(0xFFEDF7F6), Color(0xFFFDFDF5))
+                        },
                     ),
                 )
                 .clip(RoundedCornerShape(16.dp))

@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -30,8 +33,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalView
@@ -59,11 +65,13 @@ import com.cerulite.music.ui.components.DirectoryPickerChooser
 import com.cerulite.music.ui.components.FileAccess
 import com.cerulite.music.ui.components.MiniPlayer
 import com.cerulite.music.ui.components.PickerTarget
+import com.cerulite.music.ui.components.PlayerQueuePanel
 import com.cerulite.music.ui.components.rememberDirectoryPickerController
 import com.cerulite.music.ui.components.PluginUpdateDialog
 import com.cerulite.music.ui.components.SongActionsDialog
 import com.cerulite.music.ui.components.rememberSongs
 import com.cerulite.music.ui.screens.*
+import com.cerulite.music.ui.theme.AppTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,12 +92,13 @@ private data class PlaylistTarget(
 fun CeruLiteApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showPlayer by remember { mutableStateOf(false) }
-    var playerOpenQueue by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showPlaylistSquare by remember { mutableStateOf(false) }
     var playlistTarget by remember { mutableStateOf<PlaylistTarget?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val localView = LocalView.current
+    val palette = AppTheme.palette
     LaunchedEffect(Unit) { PlayerSettings.getLyricMode(appContext) }
     var searchPlatformId by remember { mutableStateOf<String?>(null) }
     var showSourceConfig by remember { mutableStateOf(false) }
@@ -97,6 +106,7 @@ fun CeruLiteApp() {
     var showRanking by remember { mutableStateOf(false) }
     var showMoreSettings by remember { mutableStateOf(false) }
     var showPlaybackCacheSettings by remember { mutableStateOf(false) }
+    var showPersonalization by remember { mutableStateOf(false) }
     val cacheDirPicker = rememberDirectoryPickerController()
     var configPlugin by remember { mutableStateOf<com.cerulite.music.data.JsPlugin?>(null) }
     var showScanSettings by remember { mutableStateOf(false) }
@@ -165,12 +175,12 @@ fun CeruLiteApp() {
                     },
                 ) {
                     MiniPlayer(
-                        onClick = { playerOpenQueue = false; showPlayer = true },
+                        onClick = { showPlayer = true },
                         onTogglePlay = { PlayerRepository.togglePlay() },
-                        onQueue = { playerOpenQueue = true; showPlayer = true },
+                        onQueue = { showQueueSheet = true },
                     )
                 }
-                if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showSelection && configPlugin == null && playlistTarget == null) {
+                if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showPersonalization && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showSelection && configPlugin == null && playlistTarget == null) {
                     CompactNavigationBar(
                         items = navItems,
                         selectedIndex = selectedTab,
@@ -189,16 +199,31 @@ fun CeruLiteApp() {
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                            MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.background,
-                        ),
+                        colors = palette.rootGradient,
                         startY = 0f,
                         endY = 900f,
                     )
                 ),
         ) {
+            if (palette.showAmbientGlow) {
+                Box(
+                    modifier = Modifier
+                        .size(260.dp)
+                        .offset(x = (-60).dp, y = (-90).dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF4F7CFF).copy(alpha = 0.18f))
+                        .blur(80.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(280.dp)
+                        .offset(x = 70.dp, y = (-40).dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFA855F7).copy(alpha = 0.20f))
+                        .blur(80.dp),
+                )
+            }
             if (playlistTarget != null) {
                 val target = playlistTarget!!
                 PlaylistDetailScreen(
@@ -260,6 +285,8 @@ fun CeruLiteApp() {
                     onBack = { showPlaybackCacheSettings = false },
                     onOpenDirectoryPicker = { cacheDirPicker.pick() },
                 )
+            } else if (showPersonalization) {
+                PersonalizationScreen(onBack = { showPersonalization = false })
             } else if (showMoreSettings) {
                 MoreSettingsScreen(
                     onBack = { showMoreSettings = false },
@@ -340,6 +367,7 @@ fun CeruLiteApp() {
                         onPlayOne = playOne,
                         onSongMoreClick = { actionSong = it },
                         onHistoryClick = { showHistory = true },
+                        onOpenSourceConfig = { showSourceConfig = true },
                     )
                     1 -> PlaylistsScreen(
                         initialPlaylistId = pendingPlaylistId,
@@ -373,6 +401,7 @@ fun CeruLiteApp() {
                         onOpenBackup = { showBackup = true },
                         onOpenSourceConfig = { showSourceConfig = true },
                         onOpenMoreSettings = { showMoreSettings = true },
+                        onOpenPersonalization = { showPersonalization = true },
                     )
                 }
             }
@@ -444,7 +473,53 @@ fun CeruLiteApp() {
             shape = RoundedCornerShape(0.dp),
             dragHandle = null,
         ) {
-            PlayerSheet(onClose = closePlayer, initiallyShowQueue = playerOpenQueue)
+            PlayerSheet(onClose = closePlayer)
+        }
+    }
+
+    // 不在播放界面时点播放列表：直接弹出队列面板，不先打开完整播放页
+    if (showQueueSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showQueueSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+            containerColor = Color.Transparent,
+            shape = RoundedCornerShape(0.dp),
+            dragHandle = null,
+        ) {
+            val queueSnapshot by PlayerRepository.state.observeAsState(PlayerRepository.Snapshot())
+            val queueSongs = remember(queueSnapshot.queueSongs, queueSnapshot.mediaId) {
+                if (queueSnapshot.queueSongs.isNotEmpty()) {
+                    queueSnapshot.queueSongs
+                } else {
+                    listOfNotNull(queueSnapshot.mediaId?.toLongOrNull()?.let { SongRegistry.find(it) })
+                }
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = 0.18f))
+                        .clickable { showQueueSheet = false },
+                )
+                PlayerQueuePanel(
+                    songs = queueSongs,
+                    currentIndex = queueSnapshot.currentIndex,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.62f),
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    onJump = { PlayerRepository.jumpTo(it) },
+                    onRemove = { PlayerRepository.removeFromQueue(it) },
+                    onClear = {
+                        PlayerRepository.clearQueue()
+                        showQueueSheet = false
+                    },
+                    onClose = { showQueueSheet = false },
+                )
+            }
         }
     }
 
@@ -551,9 +626,11 @@ private fun CompactNavigationBar(
     onSelect: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = AppTheme.palette
+    val styled = palette.style != com.cerulite.music.data.AppStyle.ORIGINAL
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = colors.surfaceContainer,
+        color = if (styled) palette.navContainer else colors.surfaceContainer,
         tonalElevation = 0.dp,
     ) {
         Row(
@@ -565,12 +642,24 @@ private fun CompactNavigationBar(
         ) {
             items.forEachIndexed { index, item ->
                 val selected = index == selectedIndex
-                val tint = if (selected) colors.primary else colors.onSurfaceVariant
+                val tint = if (selected) {
+                    if (styled) palette.navSelectedText else colors.primary
+                } else {
+                    if (styled) palette.navUnselectedText else colors.onSurfaceVariant
+                }
+                val itemModifier = if (styled && selected && palette.navSelectedGradient != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.horizontalGradient(palette.navSelectedGradient))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                } else {
+                    Modifier.padding(vertical = 6.dp)
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clickable { onSelect(index) }
-                        .padding(vertical = 6.dp),
+                        .then(itemModifier),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
