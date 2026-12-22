@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.core.content.ContextCompat
 import com.cerulite.music.data.AppStyleStore
 import com.cerulite.music.data.MusicRepository
+import com.cerulite.music.data.PrivateTemplateSource
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.CeruLiteApp
 import com.cerulite.music.ui.screens.SplashScreen
@@ -34,6 +35,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PrivateTemplateSource.initialize(applicationContext)
         AppLogger.verbose(this, "MainActivity", "应用启动")
         setContent {
             val appStyle by AppStyleStore.state(this).collectAsState()

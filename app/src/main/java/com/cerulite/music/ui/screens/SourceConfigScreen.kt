@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.DeviceHub
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -60,6 +62,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import android.widget.Toast
@@ -76,6 +80,7 @@ import com.cerulite.music.R
 import com.cerulite.music.data.JsPlugin
 import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.data.PluginSourceType
+import com.cerulite.music.data.PrivateTemplateSource
 import com.cerulite.music.data.SourceProviderStore
 import com.cerulite.music.data.SourceUpdateSettings
 import java.text.SimpleDateFormat
@@ -110,6 +115,12 @@ private const val CARD_PADDING_DP = 12f
 private const val CARD_ICON_SIZE_DP = 39.45f
 private const val CARD_SWITCH_SCALE = 0.59f
 
+/** 令牌弹窗等待状态：仅在无令牌或令牌失效时产生，确认后执行对应重试。 */
+private data class PendingPrivateToken(
+    val reason: String? = null,
+    val retry: () -> Unit,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourceConfigScreen(
@@ -121,6 +132,7 @@ fun SourceConfigScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showPreferredSourceDialog by remember { mutableStateOf(false) }
+    var pendingPrivateTemplate by remember { mutableStateOf<PendingPrivateToken?>(null) }
     var detailPlugin by remember { mutableStateOf<JsPlugin?>(null) }
     var probeRevision by remember { mutableIntStateOf(0) }
     var pendingUpdates by remember { mutableStateOf(SourceUpdateSettings.getPending(context)) }
@@ -157,6 +169,7 @@ fun SourceConfigScreen(
         logTag: String,
         logMessage: String,
         successMessage: ((JsPlugin, Int) -> String)? = null,
+        onAuthRequired: ((String?) -> Unit)? = null,
         importAction: suspend () -> JsPluginRepository.ImportResult,
     ) {
         scope.launch {
@@ -172,8 +185,33 @@ fun SourceConfigScreen(
                     context.getString(R.string.source_plugin_import_failed, e.message.orEmpty()),
                     Toast.LENGTH_SHORT,
                 ).show()
+                if (PrivateTemplateSource.isAuthRequired(e)) {
+                    onAuthRequired?.invoke(PrivateTemplateSource.authMessage(e))
+                }
             }
         }
+    }
+
+    fun doNetworkImport(url: String, sourceType: PluginSourceType) {
+        importPlugin(
+            logTag = "SourceConfigScreen",
+            logMessage = context.getString(R.string.source_plugin_import_network_error, url),
+            successMessage = { plugin, count ->
+                if (count > 1) {
+                    context.getString(R.string.source_subscription_imported, count)
+                } else {
+                    context.getString(R.string.source_plugin_installed, plugin.name)
+                }
+            },
+            onAuthRequired = { reason ->
+                pendingPrivateTemplate = PendingPrivateToken(reason) { doNetworkImport(url, sourceType) }
+            },
+        ) { JsPluginRepository.importUrlResult(context, url, sourceType) }
+    }
+
+    fun startNetworkImport(url: String, sourceType: PluginSourceType) {
+        // 命中 music.json 时优先复用已保存的令牌；仅令牌缺失或失效才弹出输入框。
+        doNetworkImport(url, sourceType)
     }
 
     /** 旧接口：单插件导入（本地文件等调用点）。 */
@@ -224,6 +262,11 @@ fun SourceConfigScreen(
                     context.getString(R.string.source_refresh_failed, e.message.orEmpty()),
                     Toast.LENGTH_SHORT,
                 ).show()
+                if (PrivateTemplateSource.isAuthRequired(e)) {
+                    pendingPrivateTemplate = PendingPrivateToken(PrivateTemplateSource.authMessage(e)) {
+                        refreshPlugin(plugin)
+                    }
+                }
             }
         }
     }
@@ -552,6 +595,9 @@ fun SourceConfigScreen(
             lastCheckTime = lastCheckTime,
             onPendingChange = { pendingUpdates = it },
             onLastCheckChange = { lastCheckTime = it },
+            onAuthRequired = { reason, retry ->
+                pendingPrivateTemplate = PendingPrivateToken(reason, retry)
+            },
             onDismiss = { showSettingsDialog = false },
         )
     }
@@ -560,17 +606,18 @@ fun SourceConfigScreen(
             onDismiss = { showImportDialog = false },
             onConfirm = { url, sourceType ->
                 showImportDialog = false
-                importPlugin(
-                    logTag = "SourceConfigScreen",
-                    logMessage = context.getString(R.string.source_plugin_import_network_error, url),
-                    successMessage = { plugin, count ->
-                        if (count > 1) {
-                            context.getString(R.string.source_subscription_imported, count)
-                        } else {
-                            context.getString(R.string.source_plugin_installed, plugin.name)
-                        }
-                    },
-                ) { JsPluginRepository.importUrlResult(context, url, sourceType) }
+                startNetworkImport(url, sourceType)
+            },
+        )
+    }
+    pendingPrivateTemplate?.let { request ->
+        PrivateTokenDialog(
+            reason = request.reason,
+            onDismiss = { pendingPrivateTemplate = null },
+            onConfirm = { pat ->
+                PrivateTemplateSource.setSessionPat(pat)
+                pendingPrivateTemplate = null
+                request.retry()
             },
         )
     }
@@ -1004,6 +1051,7 @@ private fun SourceSettingsDialog(
     lastCheckTime: Long,
     onPendingChange: (List<SourceUpdateSettings.PendingUpdate>) -> Unit,
     onLastCheckChange: (Long) -> Unit,
+    onAuthRequired: (String?, () -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1057,6 +1105,9 @@ private fun SourceSettingsDialog(
                 Toast.makeText(context, context.getString(R.string.source_update_success, item.name), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(context, context.getString(R.string.source_update_failed, e.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                if (PrivateTemplateSource.isAuthRequired(e)) {
+                    onAuthRequired(PrivateTemplateSource.authMessage(e)) { applyUpdate(item) }
+                }
             } finally {
                 busyPluginId = null
             }
@@ -1330,6 +1381,77 @@ private fun NetworkImportDialog(
             }
         },
     )
+}
+
+@Composable
+private fun PrivateTokenDialog(
+    reason: String? = null,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var token by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Text("私有音源访问令牌", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = SettingsText)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "输入仅授权 fxym1573/Library 只读的 GitHub PAT。令牌仅保存在本机应用私有数据中，后续导入自动复用，失效时会提示重新输入。",
+                fontSize = 12.sp,
+                color = SettingsTextSub,
+            )
+            if (!reason.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    reason,
+                    fontSize = 12.sp,
+                    color = Color(0xFFD9480F),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                placeholder = { Text("ghp_... / github_pat_...", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF2F4F7))
+                        .clickable { onDismiss() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(stringResource(R.string.cancel), fontSize = 14.sp, color = SettingsText)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF4C6EF5))
+                        .clickable(enabled = token.isNotBlank()) { onConfirm(token.trim()) }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("确认导入", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+        }
+    }
 }
 
 @Composable

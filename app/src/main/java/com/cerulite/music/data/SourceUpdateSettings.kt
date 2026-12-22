@@ -159,8 +159,15 @@ object SourceUpdateSettings {
                 batch.map { plugin ->
                     async(Dispatchers.IO) {
                         try {
-                            val code = JsPluginRepository.fetchCode(plugin.origin)
-                            val remoteVersion = JsPluginRepository.peekVersion(appContext, code, plugin.sourceType)
+                            // 私有模板源的版本号来自公开 Releases，不需要 PAT；
+                            // 且未输入 PAT 时不生成待确认更新，避免用户确认后无法应用。
+                            val remoteVersion = if (PrivateTemplateSource.isTriggerUrl(plugin.origin)) {
+                                PrivateTemplateSource.fetchLatestAppVersion()
+                                    ?.takeIf { PrivateTemplateSource.getSessionPat() != null }
+                            } else {
+                                val code = JsPluginRepository.fetchCode(plugin.origin)
+                                JsPluginRepository.peekVersion(appContext, code, plugin.sourceType)
+                            }
                             if (remoteVersion != null &&
                                 isNewerVersion(remoteVersion, plugin.version) &&
                                 !isIgnored(appContext, plugin.id, remoteVersion)

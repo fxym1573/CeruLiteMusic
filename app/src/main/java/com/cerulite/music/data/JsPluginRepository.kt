@@ -1033,7 +1033,9 @@ object JsPluginRepository {
         url: String,
         sourceType: PluginSourceType = PluginSourceType.AUTO,
     ): ImportResult {
-        val code = withContext(Dispatchers.IO) { downloadText(url) }
+        val code = withContext(Dispatchers.IO) {
+            PrivateTemplateSource.resolveTemplate(url) ?: downloadText(url)
+        }
         // 订阅清单（如 MusicFree 的 mf.json）：{"plugins":[{name,url,version}...]}
         if (looksLikeSubscription(code)) {
             val imported = importSubscription(context, code, url, sourceType)
@@ -1053,7 +1055,9 @@ object JsPluginRepository {
     ): JsPlugin = importUrlResult(context, url, sourceType).plugin
 
     /** 仅下载远程音源代码，不安装；供音源更新检测使用。 */
-    suspend fun fetchCode(url: String): String = withContext(Dispatchers.IO) { downloadText(url) }
+    suspend fun fetchCode(url: String): String = withContext(Dispatchers.IO) {
+        PrivateTemplateSource.resolveTemplate(url) ?: downloadText(url)
+    }
 
     /** 仅解析音源代码中的版本号，不安装；无法识别时返回 null。 */
     suspend fun peekVersion(context: Context, code: String, sourceType: PluginSourceType): String? {
