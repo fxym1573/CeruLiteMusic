@@ -91,8 +91,8 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-// 青听下载弹窗档位顺序（原生 level）。clear=蝰蛇超清在 qualityRank 里与 lossless 同为 7，
-// 这里单独提到 atmos 之后，保证酷狗 6 档与青听一致：标准→超高→无损→Hi-Res→全景声→超清。
+// 下载弹窗档位顺序（原生 level）。clear=蝰蛇超清在 qualityRank 里与 lossless 同为 7，
+// 这里单独提到 atmos 之后，保证酷狗 6 档顺序一致：标准→超高→无损→Hi-Res→全景声→超清。
 private fun kuwoDownloadRank(value: String?): Int = when (value?.lowercase()) {
     "32k" -> 1
     "64k", "aac_164" -> 2
@@ -222,7 +222,7 @@ fun MiniPlayer(
                         .weight(1f)
                         .padding(horizontal = 12.dp),
                 )
-                // 青听迷你播放器：爱心收藏 / 播放三角 / 播放列表，均为深色图标。
+                // 迷你播放器：爱心收藏 / 播放三角 / 播放列表，均为深色图标。
                 IconButton(onClick = {
                     song?.let {
                         if (isFavorite) {
@@ -271,6 +271,8 @@ fun MiniPlayer(
 fun SongRow(
     song: Song,
     isCurrent: Boolean = false,
+    isFavorite: Boolean? = null,
+    onFavoriteClick: (() -> Unit)? = null,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
 ) {
@@ -308,6 +310,16 @@ fun SongRow(
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (isFavorite != null && onFavoriteClick != null) {
+            IconButton(onClick = onFavoriteClick, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = null,
+                    tint = if (isFavorite) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
             Icon(
                 Icons.Filled.MoreVert,
@@ -440,10 +452,10 @@ fun SongActionsDialog(
         }
         // 补查成功时直接采用插件返回的完整档位（不再与歌曲自带的少量档位取交集）。
         // 歌单/榜单/历史里的歌曲自带档位可能只有 2 档，但插件 track.quality-sizes 能返回
-        // 青听原版的全部档位（如酷狗 6 档），取交集会导致档位丢失。
+        // 原版的全部档位（如酷狗 6 档），取交集会导致档位丢失。
         // 补查失败（插件不支持）时保持原列表，不影响旧插件和其它音源。
         val displayOptions = if (liveSizes.isNotEmpty()) {
-            // 按青听下载弹窗顺序：标准→超高→无损→Hi-Res→蝰蛇全景声→蝰蛇超清…
+            // 按下载弹窗顺序：标准→超高→无损→Hi-Res→蝰蛇全景声→蝰蛇超清…
             liveSizes.values.sortedWith(
                 compareBy(
                     { kuwoDownloadRank(it.value) },

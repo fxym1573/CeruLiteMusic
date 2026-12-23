@@ -63,8 +63,21 @@ object PlayerRepository {
     val state = MutableLiveData(Snapshot())
     val progressMs = MutableLiveData(0L)
 
+    /** 播放服务尚未连接时暂存的播放请求；连接成功后自动执行，避免安装后首次点击被静默丢弃。 */
+    private sealed interface PendingPlayAction {
+        data class PlayAll(val songs: List<Song>, val startIndex: Int) : PendingPlayAction
+        data class PlayOne(val song: Song) : PendingPlayAction
+    }
+
     private var controller: MediaController? = null
     private var appContext: Context? = null
+    private var connecting = false
+    private var pendingPlayAction: PendingPlayAction? = null
+    private var connectRetryCount = 0
+    private val connectRetryRunnable = Runnable {
+        val ctx = appContext
+        if (ctx != null && controller == null) connect(ctx)
+    }
     private var lastDerivedQueueIds: List<String> = emptyList()
     private var lastDerivedQueueSongs: List<Song> = emptyList()
     private var suppressPersist = false
@@ -371,9 +384,11 @@ object PlayerRepository {
     }
 
     fun connect(context: Context) {
-        if (controller != null) return
+        if (controller != null || connecting) return
+        connecting = true
         val applicationContext = context.applicationContext
         appContext = applicationContext
+        handler.removeCallbacks(connectRetryRunnable)
         val savedQueue = QueueStore.get(applicationContext)
         transcodeFallbackAttempted.clear()
         SongRegistry.registerAll(savedQueue.songs)
@@ -384,6 +399,8 @@ object PlayerRepository {
                 try {
                     val mediaController = future.get()
                     controller = mediaController
+                    connecting = false
+                    connectRetryCount = 0
                     mediaController.addListener(listener)
                     ensureLoopMode(mediaController)
                     SongRegistry.registerAll(savedQueue.songs)
@@ -392,13 +409,29 @@ object PlayerRepository {
                     handler.removeCallbacks(ticker)
                     handler.post(ticker)
                     publish()
+                    drainPendingPlayAction()
                 } catch (e: Exception) {
+                    connecting = false
                     AppLogger.error(applicationContext, TAG, "连接播放服务失败", e)
                     connected.postValue(false)
+                    // 首次安装后 MediaSessionService 可能尚未就绪，短暂重试，避免必须重启 App 才能播放
+                    if (connectRetryCount < 5) {
+                        connectRetryCount++
+                        handler.postDelayed(connectRetryRunnable, 800L)
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context),
         )
+    }
+
+    private fun drainPendingPlayAction() {
+        val action = pendingPlayAction ?: return
+        pendingPlayAction = null
+        when (action) {
+            is PendingPlayAction.PlayAll -> playAll(action.songs, action.startIndex)
+            is PendingPlayAction.PlayOne -> playOne(action.song)
+        }
     }
 
     fun disconnect() {
@@ -406,6 +439,8 @@ object PlayerRepository {
         controller?.removeListener(listener)
         controller?.release()
         controller = null
+        connecting = false
+        handler.removeCallbacks(connectRetryRunnable)
         handler.removeCallbacks(ticker)
         connected.postValue(false)
         state.postValue(Snapshot())
@@ -414,6 +449,8 @@ object PlayerRepository {
 
     fun release() {
         disconnect()
+        pendingPlayAction = null
+        connectRetryCount = 0
         persistJob?.cancel()
         persistJob = null
         fadeJob?.cancel()
@@ -790,9 +827,17 @@ object PlayerRepository {
     }
 
     fun playAll(songs: List<Song>, startIndex: Int = 0) {
-        val context = appContext ?: return
-        val mediaController = controller ?: return
         if (songs.isEmpty()) return
+        val context = appContext
+        val mediaController = controller
+        if (context == null || mediaController == null) {
+            context?.let {
+                AppLogger.verbose(it, TAG, "playAll 等待播放服务连接，暂存请求 count=${songs.size} index=$startIndex")
+            }
+            pendingPlayAction = PendingPlayAction.PlayAll(songs, startIndex)
+            context?.let(::connect)
+            return
+        }
         val uniqueSongs = songs.distinctBy(::songIdentity)
         val startSong = songs.getOrNull(startIndex.coerceIn(songs.indices))
         val index = if (startSong != null) {
@@ -850,8 +895,16 @@ object PlayerRepository {
     }
 
     fun playOne(song: Song) {
-        val context = appContext ?: return
-        val mediaController = controller ?: return
+        val context = appContext
+        val mediaController = controller
+        if (context == null || mediaController == null) {
+            context?.let {
+                AppLogger.verbose(it, TAG, "playOne 等待播放服务连接，暂存请求 id=${song.id} title=${song.title}")
+            }
+            pendingPlayAction = PendingPlayAction.PlayOne(song)
+            context?.let(::connect)
+            return
+        }
         AppLogger.verbose(context, TAG, "playOne 开始 id=${song.id} title=${song.title}")
         if (!song.isReadableLocal(context)) {
             Toast.makeText(context, "文件不存在或已被删除：${song.title}", Toast.LENGTH_LONG).show()

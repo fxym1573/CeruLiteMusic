@@ -9,22 +9,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.R
+import com.cerulite.music.data.FavoritePlaylistStore
+import com.cerulite.music.data.Playlist
+import com.cerulite.music.data.PlaylistImporter
 import com.cerulite.music.data.PlaylistStore
 import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongRegistry
@@ -32,6 +37,7 @@ import com.cerulite.music.ui.components.SongRow
 import com.cerulite.music.ui.components.rememberSongs
 import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
+import com.cerulite.music.ui.theme.BrandDark
 import com.cerulite.music.ui.theme.BrandDeep
 
 @Composable
@@ -40,6 +46,7 @@ fun FavoritesScreen(
     onPlayAll: (List<Song>, Int) -> Unit,
     onPlayOne: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
+    onOpenPlaylist: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val store = remember { PlaylistStore(context) }
@@ -48,16 +55,23 @@ fun FavoritesScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
 
     val favoriteSongIds = remember(songs, refreshKey) { store.songs(PlaylistStore.FAVORITES_ID) }
-    // 插件音源（青听等）的歌曲只注册在 SongRegistry，不在本机 MusicRepository 里。
-    // 用 SongRegistry.find 同时覆盖 plugin/local/本机三处，避免收藏数有值但列表为空。
+    // 插件音源的歌曲只注册在 SongRegistry；重启后注册表为空时再从 imported_songs 恢复，
+    // 与歌单详情页保持一致，避免收藏数有值但列表为空。
     val favoriteSongs = remember(favoriteSongIds, refreshKey) {
-        favoriteSongIds.mapNotNull { SongRegistry.find(it) }
+        favoriteSongIds.mapNotNull { songId ->
+            SongRegistry.find(songId) ?: store.importedSong(songId)?.let { raw ->
+                runCatching { PlaylistImporter.restore(raw) }.getOrNull()?.also { SongRegistry.register(it) }
+            }
+        }
+    }
+    val favoritePlaylists = remember(refreshKey) {
+        val likedIds = FavoritePlaylistStore.get(context)
+        store.playlists().filter { it.id in likedIds }
     }
 
     val tabs = listOf(
-        FavoriteTab(stringResource(R.string.favorites_tab_songs), favoriteSongIds.size),
-        FavoriteTab(stringResource(R.string.favorites_tab_playlists), 0),
-        FavoriteTab(stringResource(R.string.favorites_tab_mv), 0),
+        FavoriteTab(stringResource(R.string.favorites_tab_songs), favoriteSongs.size),
+        FavoriteTab(stringResource(R.string.favorites_tab_playlists), favoritePlaylists.size),
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -137,25 +151,100 @@ fun FavoritesScreen(
                 items(favoriteSongs, key = { it.id }) { song ->
                     SongRow(
                         song = song,
+                        isFavorite = true,
+                        onFavoriteClick = {
+                            store.remove(PlaylistStore.FAVORITES_ID, song.id)
+                            refreshKey += 1
+                        },
                         onClick = { onPlayOne(song) },
                         onMoreClick = { onSongMoreClick(song) },
                     )
                 }
             }
+        } else if (selectedTab == 1 && favoritePlaylists.isNotEmpty()) {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(favoritePlaylists, key = { it.id }) { playlist ->
+                    FavoritePlaylistRow(
+                        playlist = playlist,
+                        onClick = { onOpenPlaylist(playlist.id) },
+                        onFavoriteClick = {
+                            FavoritePlaylistStore.set(context, playlist.id, false)
+                            refreshKey += 1
+                        },
+                    )
+                }
+            }
         } else {
             FavoriteEmptyState(
-                icon = when (selectedTab) {
-                    1 -> Icons.AutoMirrored.Filled.PlaylistPlay
-                    2 -> Icons.Filled.MusicNote
-                    else -> Icons.Filled.Favorite
+                icon = if (selectedTab == 1) Icons.AutoMirrored.Filled.PlaylistPlay else Icons.Filled.Favorite,
+                title = if (selectedTab == 1) {
+                    stringResource(R.string.favorites_empty_playlists)
+                } else {
+                    stringResource(R.string.favorites_empty_songs)
                 },
-                title = when (selectedTab) {
-                    1 -> stringResource(R.string.favorites_empty_playlists)
-                    2 -> stringResource(R.string.favorites_empty_mv)
-                    else -> stringResource(R.string.favorites_empty_songs)
+                hint = if (selectedTab == 1) {
+                    stringResource(R.string.favorites_empty_playlists_hint)
+                } else {
+                    stringResource(R.string.favorites_empty_songs_hint)
                 },
-                hint = if (selectedTab == 0) stringResource(R.string.favorites_empty_songs_hint) else null,
                 modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoritePlaylistRow(
+    playlist: Playlist,
+    onClick: () -> Unit,
+    onFavoriteClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Brush.linearGradient(listOf(Brand, BrandDark))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.QueueMusic,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+        ) {
+            Text(
+                text = playlist.name,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.songs_count, playlist.count),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onFavoriteClick, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.Filled.Favorite,
+                contentDescription = null,
+                tint = Color(0xFFE53935),
+                modifier = Modifier.size(20.dp),
             )
         }
     }

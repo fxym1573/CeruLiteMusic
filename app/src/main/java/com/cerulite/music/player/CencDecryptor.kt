@@ -19,7 +19,7 @@ internal interface StreamCipher {
 /**
  * 标准 ISO BMFF CENC AES-128-CTR 流式解密器（汽水 qs 音源）。
  *
- * 青听网关 resolve-url 对汽水返回 encryption="cenc" + cek(16字节hex)。
+ * 网关 resolve-url 对汽水返回 encryption="cenc" + cek(16字节hex)。
  * 音频是 fMP4：stsd 里是 enca，moov 的 stbl 下有 senc（每个 sample 8 字节 IV）、
  * stsz（每 sample 大小）、stco/stsc（chunk→文件偏移）。mdat 里每个 sample
  * 用 AES-128-CTR 加密，counter block = IV(8) || 8字节大端块序号(从 0)。

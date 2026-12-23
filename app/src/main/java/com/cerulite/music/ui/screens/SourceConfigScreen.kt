@@ -671,7 +671,7 @@ private fun JsPluginCard(
     else if (plugin.sources.isNotEmpty()) plugin.sources.count { isDisplayProvider(it, it) && SourceProviderStore.isProviderEnabled(context, plugin.id, it) }
     else chipEntries.size
 
-    // 复刻青听音乐「已安装音源」卡片：浅蓝→浅青绿渐变背景 + 顶部小标签 + 拼图图标 + 状态行 + 音源标签
+    // 「已安装音源」卡片：浅蓝→浅青绿渐变背景 + 顶部小标签 + 拼图图标 + 状态行 + 音源标签
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),

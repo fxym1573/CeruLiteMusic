@@ -327,6 +327,7 @@ fun CeruLiteApp() {
                     onPlayAll = { songs, index -> playAll(songs, index) },
                     onPlayOne = playOne,
                     onSongMoreClick = { actionSong = it },
+                    onOpenPlaylist = { openPlaylist(it) },
                 )
             } else {
                 when (selectedTab) {

@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MoreVert
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.R
+import com.cerulite.music.data.FavoritePlaylistStore
 import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.Playlist
@@ -132,6 +135,7 @@ fun PlaylistsScreen(
     var platformInput by remember { mutableStateOf("") }
     var selectedPlatformKey by remember { mutableStateOf("") }
     var platformImporting by remember { mutableStateOf(false) }
+    var favoriteRevision by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     val allPlaylists = remember(songs, refreshKey) { store.playlists() }
@@ -757,6 +761,29 @@ fun PlaylistsScreen(
                                             contentDescription = stringResource(R.string.delete),
                                             tint = Color.White,
                                             modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    val liked = favoriteRevision.let {
+                                        FavoritePlaylistStore.contains(context, playlist.id)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            FavoritePlaylistStore.set(context, playlist.id, !liked)
+                                            favoriteRevision += 1
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.88f)),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                            contentDescription = null,
+                                            tint = if (liked) Color(0xFFE53935) else Color(0xFF8A939E),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }

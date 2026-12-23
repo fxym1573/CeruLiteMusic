@@ -9,7 +9,7 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 /**
- * 青听私有模板源：公共 APK 只内置私有仓库路径，不含任何凭据。
+ * 私有模板源：公共 APK 只内置私有仓库路径，不含任何凭据。
  * 用户导入特定 music.json 时输入自己的 GitHub PAT，成功后记住令牌；
  * 仅在令牌缺失或失效（GitHub 返回 401/403/404）时抛 [AuthRequiredException] 请求重新输入。
  */

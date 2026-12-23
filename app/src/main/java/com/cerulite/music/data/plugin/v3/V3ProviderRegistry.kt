@@ -47,7 +47,7 @@ object V3ProviderRegistry {
         val searchStart = System.currentTimeMillis()
         Log.w("V3ProviderRegistry", "searchAll START plugin=$pluginId q=$query providers=${providerIds.size} pages=$pages")
         // 聚合平台传入的是全部真实 providerId。必须并发搜索，否则 7 个平台逐个串行
-        // （每个约 1s）会累积成 7~8s，远慢于青听原版的服务端并发聚合。
+        // （每个约 1s）会累积成 7~8s，远慢于服务端并发聚合。
         // 每个 provider 用独立协程，内部翻页仍串行；结果按 providerIds 原顺序归并。
         val pairs: List<Pair<String, V3TrackPage>?> = coroutineScope {
             providerIds.map { providerId ->

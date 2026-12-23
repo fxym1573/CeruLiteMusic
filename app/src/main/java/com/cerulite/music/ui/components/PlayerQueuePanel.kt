@@ -200,21 +200,52 @@ fun PlayerQueuePanel(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("清空播放列表") },
-            text = { Text("确定要清空当前播放列表吗？") },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    "清空播放列表",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1F2329),
+                )
+            },
+            text = {
+                Text(
+                    "确定要清空当前播放列表吗？",
+                    fontSize = 13.sp,
+                    color = Color(0xFF646A73),
+                )
+            },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         showClearConfirm = false
                         onClear()
                     },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFEECEC),
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
                 ) {
-                    Text("清空", color = MaterialTheme.colorScheme.error)
+                    Text("清空", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text("取消")
+                Button(
+                    onClick = { showClearConfirm = false },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF2F4F7),
+                        contentColor = Color(0xFF1F2329),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Text("取消", fontSize = 14.sp)
                 }
             },
         )

@@ -160,7 +160,7 @@ object JsPluginRepository {
     private val pluginsRef = AtomicReference<List<JsPlugin>>(emptyList())
     private var loaded = false
 
-    // 搜索内存缓存，对齐青听：同一关键词+平台组合命中后直接返回，零网络请求。
+    // 搜索内存缓存：同一关键词+平台组合命中后直接返回，零网络请求。
     // 搜索结果的 uri 是 ceru-v3:// 内部引用（播放时才 resolve 直链），缓存安全。
     private data class SearchCacheEntry(val songs: List<Song>, val at: Long)
     private val searchCache = ConcurrentHashMap<String, SearchCacheEntry>()
@@ -2310,7 +2310,7 @@ object JsPluginRepository {
         if (keyword.isBlank()) return emptyList()
         val providerFilter = providerIds.toSet()
         val enabled = all(context).filter { it.enabled }
-        // 缓存键含关键词、平台集合、启用插件的版本——任一变化自动失效（对齐青听 buildSearchCacheKey）。
+        // 缓存键含关键词、平台集合、启用插件的版本——任一变化自动失效（对齐 buildSearchCacheKey）。
         val cacheKey = buildString {
             append(keyword.trim().lowercase())
             append("|")

@@ -211,11 +211,10 @@
     <string name="favorites_title">我的喜欢</string>
     <string name="favorites_tab_songs">歌曲</string>
     <string name="favorites_tab_playlists">歌单</string>
-    <string name="favorites_tab_mv">MV</string>
     <string name="favorites_empty_songs">还没有喜欢的歌曲</string>
     <string name="favorites_empty_songs_hint">播放歌曲时点击爱心，就会出现在这里</string>
     <string name="favorites_empty_playlists">还没有喜欢的歌单</string>
-    <string name="favorites_empty_mv">还没有喜欢的 MV</string>
+    <string name="favorites_empty_playlists_hint">在歌单页点击爱心，就会出现在这里</string>
 
     <!-- 音源管理 -->
     <string name="source_title">音源管理</string>
@@ -230,11 +229,10 @@
     <string name="source_network_hint">从 URL 获取</string>
     <string name="source_local">本地导入</string>
     <string name="source_local_hint">自动识别配置</string>
-    <string name="source_support">支持青听、LX、Musicfree配置</string>
+    <string name="source_support">支持澜音、LX、Musicfree配置</string>
     <string name="source_view_guide">查看说明</string>
     <string name="source_installed">已安装</string>
     <string name="source_installed_hint">长按右上角图标可拖动调整顺序</string>
-    <string name="source_qingting">青听源</string>
     <string name="source_priority">优先播放源</string>
     <string name="source_running">运行中</string>
     <string name="source_version">1.1 · 7/7个启用</string>
@@ -243,7 +241,7 @@
     <string name="source_feature_route">播放路由</string>
     <string name="source_feature_route_desc">可为指定平台固定优先音源，未单独指定时，会按已安装顺序寻找可用音源。</string>
     <string name="source_feature_import">音源导入</string>
-    <string name="source_feature_import_desc">支持青听、LX MUSIC 和 MusicFree 音源，可通过网络地址或本地文件导入。</string>
+    <string name="source_feature_import_desc">支持澜音、LX MUSIC 和 MusicFree 音源，可通过网络地址或本地文件导入。</string>
     <string name="source_feature_sort">排序与启停</string>
     <string name="source_feature_sort_desc">长按卡片顶部拖拽把手可调整优先顺序，卡片开关用于控制音源启用状态。</string>
     <string name="source_feature_check">线路检测</string>

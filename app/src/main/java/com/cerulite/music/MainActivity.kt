@@ -37,6 +37,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         PrivateTemplateSource.initialize(applicationContext)
         AppLogger.verbose(this, "MainActivity", "应用启动")
+        // 尽早发起播放服务异步连接，避免用户进入歌单点播放时控制器尚未就绪。
+        PlayerRepository.connect(applicationContext)
         setContent {
             val appStyle by AppStyleStore.state(this).collectAsState()
             CeruLiteTheme(style = appStyle) {

@@ -47,7 +47,7 @@ import com.cerulite.music.data.PreferredSourceStore
 import com.cerulite.music.ui.theme.ImportBlue
 import com.cerulite.music.ui.theme.ImportBlueSelectedBg
 
-/** 平台清单：id 与音源 sources 对应，name 为界面展示全称。顺序对齐青听音乐。 */
+/** 平台清单：id 与音源 sources 对应，name 为界面展示全称。 */
 private data class PreferredPlatform(val id: String, val name: String)
 
 private val PREFERRED_PLATFORMS = listOf(
