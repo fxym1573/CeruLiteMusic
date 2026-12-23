@@ -44,6 +44,7 @@ class PlaybackService : MediaSessionService() {
     @UnstableApi
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         PlaybackTraceStore.init(this)
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(this).apply {
@@ -252,6 +253,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        isRunning = false
         mediaSession?.run {
             player.release()
             release()
@@ -264,7 +266,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun sessionActivity(): PendingIntent {
-        val intent = Intent(this, MainActivity::class.java)
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
         return PendingIntent.getActivity(
             this,
             0,
@@ -343,6 +347,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        /** 进程内播放服务是否存活；供 Activity 重建时判断是否跳过冷启动加载页 */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         @Volatile
         private var preloadDataSourceFactory: DataSource.Factory? = null
 

@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.cerulite.music.data.AppStyleStore
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.PrivateTemplateSource
+import com.cerulite.music.player.PlaybackService
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.CeruLiteApp
 import com.cerulite.music.ui.screens.SplashScreen
@@ -23,6 +24,11 @@ import com.cerulite.music.ui.theme.CeruLiteTheme
 import com.cerulite.music.util.AppLogger
 
 class MainActivity : AppCompatActivity() {
+    companion object {
+        /** 同一进程内只在首次冷启动时展示加载页，避免后台播放中重建 Activity 时重复看到启动画面 */
+        private var splashShownInProcess = false
+    }
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             val storagePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -39,12 +45,18 @@ class MainActivity : AppCompatActivity() {
         AppLogger.verbose(this, "MainActivity", "应用启动")
         // 尽早发起播放服务异步连接，避免用户进入歌单点播放时控制器尚未就绪。
         PlayerRepository.connect(applicationContext)
+        val serviceRunning = PlaybackService.isRunning
+        val showSplash = !splashShownInProcess && !serviceRunning && savedInstanceState == null
+        splashShownInProcess = true
+        if (!showSplash) {
+            AppLogger.verbose(this, "MainActivity", "跳过启动加载页（进程内恢复），服务运行中=$serviceRunning")
+        }
         setContent {
             val appStyle by AppStyleStore.state(this).collectAsState()
             CeruLiteTheme(style = appStyle) {
-                var showSplash by remember { mutableStateOf(true) }
-                if (showSplash) {
-                    SplashScreen(onFinished = { showSplash = false })
+                var splashVisible by remember { mutableStateOf(showSplash) }
+                if (splashVisible) {
+                    SplashScreen(onFinished = { splashVisible = false })
                 } else {
                     CeruLiteApp()
                 }
@@ -59,7 +71,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        PlayerRepository.disconnect()
+        // 配置变更时 Activity 会立即重建，保持播放服务连接不断开，避免界面状态空窗。
+        if (!isChangingConfigurations) {
+            PlayerRepository.disconnect()
+        }
         super.onDestroy()
     }
 
