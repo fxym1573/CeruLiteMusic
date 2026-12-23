@@ -116,7 +116,7 @@ fun DirectoryPickerScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "上级目录", tint = PickerSecondary)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    currentDir.absolutePath,
+                    com.cerulite.music.util.displayStoragePath(currentDir.absolutePath),
                     fontSize = 16.sp,
                     color = PickerSecondary,
                     maxLines = 1,
@@ -156,7 +156,7 @@ fun DirectoryPickerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "当前位置: ${currentDir.absolutePath}",
+                    "当前位置: ${com.cerulite.music.util.displayStoragePath(currentDir.absolutePath)}",
                     fontSize = 14.sp,
                     color = PickerSecondary,
                     modifier = Modifier.weight(1f),

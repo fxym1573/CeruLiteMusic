@@ -1697,14 +1697,18 @@ object JsPluginRepository {
             ?: false
     }
 
-    suspend fun prefetchLyrics(context: Context, song: Song): PluginLyrics? {
+    suspend fun prefetchLyrics(
+        context: Context,
+        song: Song,
+        expectedDurationMs: Long = 0L,
+    ): PluginLyrics? {
         cachedLyrics(song)?.let { return it }
         val key = lyricKey(song)
         lyricInflight[key]?.let { return it.await() }
         val deferred = CompletableDeferred<PluginLyrics?>()
         if (lyricInflight.putIfAbsent(key, deferred) != null) return deferred.await()
         try {
-            val result = lyrics(context, song)
+            val result = lyrics(context, song, expectedDurationMs)
             deferred.complete(result)
             return result
         } finally {
@@ -1984,26 +1988,57 @@ object JsPluginRepository {
         else -> null
     }
 
-    suspend fun lyrics(context: Context, song: Song): PluginLyrics? {
+    /** 从歌曲 resourceRef 提取网易云数字 id（rid），用于直取官方 YRC 逐字原文。 */
+    private fun songOwnNeteaseRid(song: Song): String {
+        val ref = V3ResourceRef.fromJson(song.resourceRef, song.providerId)
+        val data = runCatching { JSONObject(ref.data) }.getOrDefault(JSONObject())
+        return listOf(
+            data.optString("rid"),
+            data.optString("id"),
+            data.optString("songid"),
+            ref.id,
+        ).firstOrNull { it.isNotBlank() && it.all(Char::isDigit) }.orEmpty()
+    }
+
+    suspend fun lyrics(
+        context: Context,
+        song: Song,
+        expectedDurationMs: Long = 0L,
+    ): PluginLyrics? {
         cachedLyrics(song)?.let { return it }
         val plugin = all(context).firstOrNull { it.id == song.pluginId && it.enabled }
             ?: return null
         val capability = lyricCapabilityFor(plugin) ?: return null
         var result = capability.fetch(context, plugin, song) ?: return null
-        // 通用逐字回退：插件歌词没有逐字数据时，用酷我内置客户端补逐字。
+        val durationMs = expectedDurationMs.takeIf { it > 0L } ?: song.durationMs
+        // 通用逐字回退：插件歌词没有逐字数据时，先取同平台官方逐字，再补跨平台逐字。
         // 插件已提供逐字（words 非空）则完全用插件的，不覆盖。
         if (result.lines.none { it.words.isNotEmpty() }) {
             val reference = result.lines.map { it.text }
+            val isNetease = song.providerId.equals("wy", ignoreCase = true) ||
+                song.providerId.equals("netease", ignoreCase = true)
+            var wordLines: List<LyricLine> = emptyList()
+            // 网易云优先官方 YRC：rid 精确对应当前播放版本，从源头避免跨平台搜索错配。
+            if (isNetease) {
+                wordLines = NeteaseYrcClient.fetchLinesByRid(
+                    context.applicationContext,
+                    songOwnNeteaseRid(song),
+                    reference,
+                    durationMs,
+                )
+            }
             // 优先用歌曲自带 rid 直连：MusicFree 酷我歌曲的 resourceRef.id 就是 MUSICRID 去前缀，
             // V3 酷我歌曲也来自同一 rid 体系。按歌名+歌手搜索常因版本差异搜错（DJ/小品/伴奏），
             // 自带 rid 精确指向用户正在播放的这一版，命中率远高于搜索。
-            val ownRid = songOwnKuwoRid(song)
-            var wordLines = KuwoLyricsClient.fetchLinesByRid(
-                context.applicationContext, ownRid, reference,
-            )
+            if (wordLines.isEmpty()) {
+                val ownRid = songOwnKuwoRid(song)
+                wordLines = KuwoLyricsClient.fetchLinesByRid(
+                    context.applicationContext, ownRid, reference, durationMs,
+                )
+            }
             if (wordLines.isEmpty()) {
                 wordLines = KuwoLyricsClient.searchWordLyrics(
-                    context.applicationContext, song.title, song.artist, reference,
+                    context.applicationContext, song.title, song.artist, reference, durationMs,
                 )
             }
             if (wordLines.isNotEmpty()) {

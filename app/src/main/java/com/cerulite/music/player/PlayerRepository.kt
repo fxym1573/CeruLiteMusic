@@ -805,11 +805,19 @@ object PlayerRepository {
         capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }.getOrDefault(false)
 
+    /** 歌词回退校验用的播放时长：优先歌曲自带，当前播放曲可取播放器实时时长。 */
+    private fun durationForLyrics(song: Song): Long {
+        if (song.durationMs > 0L) return song.durationMs
+        val mediaController = controller ?: return 0L
+        val currentId = mediaController.currentMediaItem?.mediaId?.toLongOrNull()
+        return if (currentId == song.id) resolveDurationMs(mediaController) else 0L
+    }
+
     private fun prefetchLyrics(song: Song) {
         if (song.sourceType != SongSource.PLUGIN) return
         scope.launch(Dispatchers.IO) {
             val context = appContext ?: return@launch
-            val lyrics = JsPluginRepository.prefetchLyrics(context, song)
+            val lyrics = JsPluginRepository.prefetchLyrics(context, song, durationForLyrics(song))
             if (lyrics != null) OnlineMetaCache.saveLyrics(context, song, lyrics)
             OnlineMetaCache.saveCover(context, song)
         }
@@ -819,7 +827,7 @@ object PlayerRepository {
         if (song.sourceType != SongSource.PLUGIN) return
         withTimeoutOrNull(3_000L) {
             withContext(Dispatchers.IO) {
-                val lyrics = JsPluginRepository.prefetchLyrics(context, song)
+                val lyrics = JsPluginRepository.prefetchLyrics(context, song, durationForLyrics(song))
                 if (lyrics != null) OnlineMetaCache.saveLyrics(context, song, lyrics)
                 OnlineMetaCache.saveCover(context, song)
             }

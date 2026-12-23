@@ -95,24 +95,35 @@ object KuwoLyricsClient {
      *
      * 用 [referenceLines]（插件逐行歌词）做文本相似度校验，避免 rid 与歌曲不匹配时张冠李戴。
      *
+     * @param expectedDurationMs 当前播放时长（毫秒），用于淘汰时间轴明显不符的版本。
      * @return 命中阈值（0.4）的逐字行；rid 无效或歌词不匹配时返回空列表。
      */
     suspend fun fetchLinesByRid(
         context: Context,
         rid: String?,
         referenceLines: List<String>,
+        expectedDurationMs: Long = 0L,
     ): List<LyricLine> = withContext(Dispatchers.IO) {
         val normalized = normalizeRid(rid)
         if (normalized.isEmpty() || referenceLines.isEmpty()) return@withContext emptyList()
         val lines = fetchLines(context, normalized)
         if (lines.size < 3) return@withContext emptyList()
-        val refNorm = referenceLines.map(::normalizeLyric).filter { it.length >= 2 }
+        val ratio = LyricMatch.durationRatio(lines, expectedDurationMs)
+        if (!LyricMatch.durationMatches(lines, expectedDurationMs)) {
+            AppLogger.verbose(
+                context.applicationContext, TAG,
+                "酷我自带rid逐字时长不匹配 rid=$normalized ratio=${"%.2f".format(ratio)} expected=${expectedDurationMs}ms",
+            )
+            return@withContext emptyList()
+        }
+        val refNorm = referenceLines.map(LyricMatch::normalizeLyric).filter { it.length >= 2 }
         if (refNorm.isEmpty()) return@withContext emptyList()
-        val score = maxOf(similarity(lines.map { it.text }, refNorm), charCoverage(lines.map { it.text }, refNorm))
+        val score = LyricMatch.lyricScore(lines.map { it.text }, refNorm)
         if (score >= 0.4) {
             AppLogger.verbose(
                 context.applicationContext, TAG,
-                "酷我自带rid逐字命中 rid=$normalized score=${"%.2f".format(score)} lines=${lines.size}",
+                "酷我自带rid逐字命中 rid=$normalized score=${"%.2f".format(score)} " +
+                    "ratio=${"%.2f".format(ratio)} lines=${lines.size}",
             )
             lines
         } else {
@@ -136,6 +147,7 @@ object KuwoLyricsClient {
      *      标题完全匹配（含括号版本）最高优先，歌手精确匹配次之；
      *   4) 元数据匹配与 [referenceLines] 文本相似度共同打分，避免张冠李戴。
      *
+     * @param expectedDurationMs 当前播放时长（毫秒），与候选逐字末行时间比对，淘汰短版/长版错配。
      * @return 命中阈值的逐字行；搜不到或都不匹配时返回空列表。
      */
     suspend fun searchWordLyrics(
@@ -143,9 +155,10 @@ object KuwoLyricsClient {
         title: String,
         artist: String,
         referenceLines: List<String>,
+        expectedDurationMs: Long = 0L,
     ): List<LyricLine> = withContext(Dispatchers.IO) {
         if (title.isBlank() || referenceLines.isEmpty()) return@withContext emptyList()
-        val refNorm = referenceLines.map(::normalizeLyric).filter { it.length >= 2 }
+        val refNorm = referenceLines.map(LyricMatch::normalizeLyric).filter { it.length >= 2 }
         if (refNorm.isEmpty()) return@withContext emptyList()
 
         // 1) 多关键词候选：完整标题+歌手、去括号核心标题+歌手、纯标题（歌手为空时兜底）。
@@ -177,9 +190,19 @@ object KuwoLyricsClient {
                     val lines = fetchLines(context, cand.rid)
                     // 硬门槛：必须有逐字数据（普通逐行 LRC 的演唱会/伴奏版在此淘汰）。
                     if (lines.size < 3 || lines.none { it.words.isNotEmpty() }) return@async null
+                    // 时长硬门槛：同歌名不同编曲/短版的时间轴会提前滚完，宁可回退原生逐行歌词。
+                    if (!LyricMatch.durationMatches(lines, expectedDurationMs)) {
+                        AppLogger.verbose(
+                            context.applicationContext, TAG,
+                            "酷我逐字候选时长不符淘汰 rid=${cand.rid} name=${cand.name} " +
+                                "ratio=${"%.2f".format(LyricMatch.durationRatio(lines, expectedDurationMs))} " +
+                                "expected=${expectedDurationMs}ms",
+                        )
+                        return@async null
+                    }
                     val candTexts = lines.map { it.text }
                     // 行级相似度（严格整行）+ 字级重合率（宽松：同曲翻唱个别字不同）。
-                    val lyricScore = maxOf(similarity(candTexts, refNorm), charCoverage(candTexts, refNorm))
+                    val lyricScore = LyricMatch.lyricScore(candTexts, refNorm)
                     // 元数据匹配：标题完全匹配（含括号版本）最高，歌手精确匹配加权。
                     val meta = metadataScore(cand, title, artist)
                     // 歌词文本是底线（不匹配直接不给分），元数据决定同曲多版本里选哪一版。
@@ -274,9 +297,9 @@ object KuwoLyricsClient {
      * 歌手精确匹配给满分，包含关系降一档；请求未带歌手时给中性 0.5。
      */
     private fun metadataScore(cand: SearchCandidate, title: String, artist: String): Double {
-        val wantTitle = normalizeLyric(title)
-        val wantCore = normalizeLyric(stripVersionSuffix(title))
-        val candName = normalizeLyric(cand.name)
+        val wantTitle = LyricMatch.normalizeLyric(title)
+        val wantCore = LyricMatch.normalizeLyric(stripVersionSuffix(title))
+        val candName = LyricMatch.normalizeLyric(cand.name)
         val titleScore = when {
             candName == wantTitle -> 1.0
             candName == wantCore -> 0.8
@@ -284,8 +307,8 @@ object KuwoLyricsClient {
                 (wantCore.length >= 2 && wantCore in candName) -> 0.55
             else -> 0.0
         }
-        val wantArtist = normalizeLyric(artist)
-        val candArtist = normalizeLyric(cand.artist)
+        val wantArtist = LyricMatch.normalizeLyric(artist)
+        val candArtist = LyricMatch.normalizeLyric(cand.artist)
         val artistScore = when {
             wantArtist.isEmpty() -> 0.5
             candArtist == wantArtist -> 1.0
@@ -299,44 +322,6 @@ object KuwoLyricsClient {
     /** 去掉版本后缀括号，如「慌啥子嘛(赵本山版)」→「慌啥子嘛」，用于兜底搜索与降档匹配。 */
     private fun stripVersionSuffix(text: String): String =
         text.replace(Regex("[（(][^）)]*[）)]"), "").trim()
-
-    /** 归一化歌词文本：去标点空白、转小写，用于相似度比对。 */
-    private fun normalizeLyric(text: String): String =
-        text.lowercase().replace(Regex("[^a-z0-9\u4e00-\u9fff]"), "")
-
-    /**
-     * 候选逐字歌词与参考逐行歌词的相似度（0..1）。
-     * 参考行命中率 - 候选行数过多的惩罚（串烧会含大量无关行）。
-     */
-    private fun similarity(candidate: List<String>, refNorm: List<String>): Double {
-        val candNorm = candidate.map(::normalizeLyric).filter { it.length >= 2 }
-        if (candNorm.isEmpty() || refNorm.isEmpty()) return 0.0
-        var hits = 0
-        for (ref in refNorm) {
-            if (candNorm.any { c -> c == ref || (ref.length >= 4 && (ref in c || c in ref)) }) hits++
-        }
-        val coverage = hits.toDouble() / refNorm.size
-        val ratio = candNorm.size.toDouble() / refNorm.size
-        val penalty = if (ratio > 2.0) (ratio - 2.0) * 0.1 else 0.0
-        return (coverage - penalty).coerceIn(0.0, 1.0)
-    }
-
-    /**
-     * 参考歌词字集在候选歌词中的覆盖率（0..1），不受候选行数影响。
-     * 把歌词拆成汉字/字母数字集合，看参考歌词的字有多少出现在候选里。
-     * 同曲翻唱即使个别用词不同（"太阳落坡"vs"太阳下山"），字集覆盖仍很高；
-     * 而不同歌/播客解说覆盖率极低。实测：同曲 0.73、不同歌 0.05、播客 0.09。
-     */
-    private fun charCoverage(candidate: List<String>, refNorm: List<String>): Double {
-        // normalizeLyric 已去掉标点和空白，只剩汉字/字母/数字，直接按字符去重即可。
-        val candChars = HashSet<Char>()
-        candidate.forEach { line -> normalizeLyric(line).forEach { ch -> candChars.add(ch) } }
-        if (candChars.isEmpty() || refNorm.isEmpty()) return 0.0
-        val refChars = HashSet<Char>()
-        refNorm.forEach { line -> line.forEach { ch -> refChars.add(ch) } }
-        if (refChars.isEmpty()) return 0.0
-        return refChars.count { it in candChars }.toDouble() / refChars.size
-    }
 
     private fun normalizeRid(rid: String?): String {
         var value = rid?.trim().orEmpty()

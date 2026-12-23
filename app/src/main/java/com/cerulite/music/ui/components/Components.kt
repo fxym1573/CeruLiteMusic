@@ -126,6 +126,21 @@ fun rememberAudioQualities(songs: List<Song>): Map<Long, AudioQualityInfo> {
     return remember(version) { AudioQualityStore.snapshot() }
 }
 
+/** 本地歌曲优先读取内嵌封面，与迷你播放器/播放页共用缓存；其它来源用 coverUrl。 */
+@Composable
+fun rememberSongCover(song: Song): Any? {
+    val context = LocalContext.current
+    var embedded by remember(song.id, song.filePath, song.uri) { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(song.id, song.filePath, song.uri) {
+        embedded = if (song.sourceType == SongSource.LOCAL) {
+            withContext(Dispatchers.IO) { MusicRepository.coverBytes(context, song) }
+        } else {
+            null
+        }
+    }
+    return embedded ?: song.coverUrl
+}
+
 @Composable
 fun CoverImage(
     uri: Any?,
@@ -293,7 +308,7 @@ fun SongRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverImage(uri = song.coverUrl, size = 46, radius = 8)
+        CoverImage(uri = rememberSongCover(song), size = 46, radius = 8)
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -704,7 +719,7 @@ fun SongActionsDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CoverImage(uri = song.coverUrl, size = 42, radius = 8)
+                CoverImage(uri = rememberSongCover(song), size = 42, radius = 8)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import com.cerulite.music.ui.theme.AppIcons
@@ -101,22 +100,26 @@ fun LibraryScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable { onSearchClick() }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { onSearchClick() },
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(10.dp))
-                Text("搜本地音乐", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = "搜索本地音乐",
+                    tint = Brand,
+                    modifier = Modifier.size(24.dp),
+                )
             }
             Spacer(Modifier.width(10.dp))
             Box(
@@ -155,8 +158,8 @@ fun LibraryScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Filled.QrCodeScanner,
-                    contentDescription = null,
+                    Icons.Filled.Folder,
+                    contentDescription = "扫描目录",
                     tint = Brand,
                     modifier = Modifier.size(24.dp),
                 )
@@ -237,7 +240,7 @@ fun LibraryScreen(
                 Icon(AppIcons.Sort, contentDescription = "排序方式", tint = Brand)
             }
             IconButton(onClick = onSelectionClick) {
-                Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = "选择项目")
+                Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = "选择项目", tint = Brand)
             }
         }
 
@@ -401,11 +404,8 @@ fun LibraryScreen(
 
 private data class SongGroup(val key: String, val songs: List<Song>)
 
-// 文件夹分组仅展示内部相对路径，隐藏 /storage/emulated/0 这段公共前缀（含 0）
-private fun displayFolderPath(path: String): String {
-    val match = Regex("^/storage/emulated/\\d+").find(path)
-    return if (match != null) path.substring(match.range.last + 1) else path.removePrefix("/sdcard")
-}
+// 文件夹分组仅展示内部相对路径（复用全局 displayStoragePath）
+private fun displayFolderPath(path: String): String = com.cerulite.music.util.displayStoragePath(path)
 
 private fun groupSongs(songs: List<Song>, keyOf: (Song) -> String): List<SongGroup> {
     val grouped = LinkedHashMap<String, MutableList<Song>>()

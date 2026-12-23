@@ -1,6 +1,7 @@
 package com.cerulite.music.data
 
 import android.util.Base64
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
@@ -18,11 +19,13 @@ import kotlin.math.abs
  * 已支持：
  *  - format = "krc" 酷狗 KRC：krc1 头 → 16字节固定key XOR → zlib inflate → 逐字文本
  *  - format = "kwkrc" 酷我新版 KRC：明文头 + zlib → base64 → "yeelion" XOR → GB18030
- *  - format = "qrc"/"lxlrc"/"lrc"：预留，当前走纯文本解析
+ *  - format = "yrc" 网易云 YRC：[行起始,行时长](字绝对起始,字时长,0)字 …
+ *  - format = "qrc"/"lxlrc"/"lrc"：纯文本解析
  *
- * 逐字标记同时兼容两种（圆括号是 QQ QRC / 其他插件在用，不能破坏）：
+ * 逐字标记同时兼容三种（圆括号是 QQ QRC / 其他插件在用，不能破坏）：
  *  - <relStart,dur,flag>字   酷狗 KRC，时间相对行起点
  *  - 字(absStart,dur)        QRC 风格，绝对毫秒
+ *  - (absStart,dur,0)字      网易云 YRC，绝对毫秒
  */
 object PlatformLyricsDecoder {
 
@@ -43,6 +46,9 @@ object PlatformLyricsDecoder {
     private val qrcWordTag = Regex("""(.*?)\((\d+),(\d+)\)""")
     // LRC 逐行时间 [mm:ss.xx]
     private val lrcTimeTag = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]""")
+    // 网易云 YRC 行头 [行起始ms,行时长ms] 与逐字时间戳 (字绝对起始ms,字时长ms,0)
+    private val yrcLineTag = Regex("""^\[(-?\d+),(\d+)\](.*)$""")
+    private val yrcWordStamp = Regex("""\((\d+),(\d+),\d+\)""")
 
     /**
      * 通用入口。platform/format 均大小写不敏感。
@@ -53,14 +59,76 @@ object PlatformLyricsDecoder {
         return when (format?.trim()?.lowercase()) {
             "krc" -> decodeKrc(raw)
             "kwkrc" -> decodeKuwoKrc(raw)
+            "yrc" -> decodeYrc(raw)
             "qrc" -> decodeQrcLike(raw) // 已解密的 QRC 明文（XML 由上层剥离）
             "lxlrc" -> decodeLrcLike(raw) // 网易 lxlrc 预留：当前按逐行，逐字待补
             "lrc" -> decodeLrcLike(raw)
             else -> {
                 // 未标注格式：尝试识别，失败再按 LRC
-                if (isKrcPayload(raw)) decodeKrc(raw) else decodeLrcLike(raw)
+                when {
+                    isYrcPayload(raw) -> decodeYrc(raw)
+                    isKrcPayload(raw) -> decodeKrc(raw)
+                    else -> decodeLrcLike(raw)
+                }
             }
         }
+    }
+
+    /** 网易云官方 YRC 明文（含 JSON 制作名单行 + `[start,dur](abs,dur,0)字` 逐字行）。 */
+    fun decodeYrc(raw: String): List<LyricLine> {
+        if (raw.isBlank()) return emptyList()
+        val offsetMs = offsetTag.find(raw)?.groupValues?.get(1)?.toLongOrNull()?.let { it * 10L } ?: 0L
+        val result = mutableListOf<LyricLine>()
+        raw.lineSequence().forEach { rawLine ->
+            val line = rawLine.trim('\uFEFF').trimEnd()
+            if (line.isBlank()) return@forEach
+            if (line.startsWith("{")) {
+                // 制作名单 JSON 行：{"t":0,"c":[{"tx":"作词: "},...]}。
+                // 新版 YRC 的 JSON 行可能自带 tr:[相对偏移,字时长]，有完整逐字才保留。
+                val obj = runCatching { JSONObject(line) }.getOrNull() ?: return@forEach
+                val t = obj.optLong("t", -1L)
+                val cells = obj.optJSONArray("c") ?: return@forEach
+                val words = mutableListOf<LyricWord>()
+                for (i in 0 until cells.length()) {
+                    val cell = cells.optJSONObject(i) ?: continue
+                    val tx = cell.optString("tx")
+                    if (tx.isEmpty()) continue
+                    val tr = cell.optJSONArray("tr")
+                    if (t >= 0 && tr != null && tr.length() >= 2) {
+                        val rel = tr.optLong(0, 0L)
+                        val dur = tr.optLong(1, 0L)
+                        val start = (t + rel - offsetMs).coerceAtLeast(0L)
+                        words += LyricWord(tx, start, (start + dur).coerceAtLeast(start))
+                    } else {
+                        words += LyricWord(tx, 0L, 0L)
+                    }
+                }
+                if (t >= 0 && words.isNotEmpty() && words.all { it.endTimeMs > it.startTimeMs }) {
+                    result += LyricLine((t - offsetMs).coerceAtLeast(0L), words.joinToString("") { it.text }, words)
+                }
+                return@forEach
+            }
+            val m = yrcLineTag.find(line) ?: return@forEach
+            val startMs = m.groupValues[1].toLongOrNull() ?: return@forEach
+            val body = m.groupValues[3]
+            if (body.isBlank()) return@forEach
+            val stamps = yrcWordStamp.findAll(body).toList()
+            if (stamps.isEmpty()) return@forEach
+            val words = mutableListOf<LyricWord>()
+            stamps.forEachIndexed { index, stamp ->
+                val abs = stamp.groupValues[1].toLongOrNull() ?: 0L
+                val dur = stamp.groupValues[2].toLongOrNull() ?: 0L
+                val from = stamp.range.endInclusive + 1
+                val to = if (index + 1 < stamps.size) stamps[index + 1].range.first else body.length
+                val wordText = body.substring(from, to)
+                if (wordText.isEmpty()) return@forEachIndexed
+                val s = (abs - offsetMs).coerceAtLeast(0L)
+                words += LyricWord(wordText, s, (s + dur).coerceAtLeast(s))
+            }
+            if (words.isEmpty()) return@forEach
+            result += LyricLine((startMs - offsetMs).coerceAtLeast(0L), words.joinToString("") { it.text }, words)
+        }
+        return result.sortedBy { it.timeMs }
     }
 
     /**
@@ -207,6 +275,11 @@ object PlatformLyricsDecoder {
         return krcWordTag.containsMatchIn(raw) || krcLineTag.containsMatchIn(raw)
     }
 
+    private fun isYrcPayload(raw: String): Boolean =
+        yrcWordStamp.containsMatchIn(raw) &&
+            (yrcLineTag.containsMatchIn(raw.lineSequence().firstOrNull { it.startsWith("[") }.orEmpty()) ||
+                raw.contains("\"t\":"))
+
     /**
      * 解析 KRC/QRC 明文为逐字行。
      * 同时兼容 <rel,dur,flag>字（相对行起点）与 字(abs,dur)（绝对毫秒）。
@@ -299,6 +372,7 @@ object PlatformLyricsDecoder {
      * LRC / lxlrc 逐行解析。lxlrc 的逐字（若有）也由 parseKrcLike 兼容。
      */
     private fun decodeLrcLike(raw: String): List<LyricLine> {
+        if (isYrcPayload(raw)) return decodeYrc(raw)
         if (raw.contains("[") && krcLineTag.containsMatchIn(raw)) {
             return parseKrcLike(raw)
         }

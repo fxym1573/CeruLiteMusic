@@ -217,7 +217,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.backup_path), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("/$path", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(com.cerulite.music.util.displayStoragePath(path), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF9AA1AB))
             }
@@ -357,7 +357,7 @@ fun BackupScreen(onBack: () -> Unit) {
             onConfirm = { custom, platform, favorites ->
                 val file = BackupManager.createBackup(context, custom, platform, favorites)
                 if (file != null) {
-                    Toast.makeText(context, context.getString(R.string.backup_saved, file.absolutePath), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.backup_saved, com.cerulite.music.util.displayStoragePath(file.absolutePath)), Toast.LENGTH_LONG).show()
                 } else {
                     Toast.makeText(context, context.getString(R.string.backup_failed), Toast.LENGTH_LONG).show()
                 }

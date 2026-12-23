@@ -21,11 +21,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cerulite.music.ui.theme.AppTheme
+import com.cerulite.music.ui.theme.Brand
 
 /**
- * 可复用的「播放全部」按钮。默认深色半透明胶囊样式，适用于封面渐变之上。
- * 其他界面可传入自定义 containerColor / contentColor 适配主题。
+ * 可复用的「播放全部」按钮。默认使用当前主题色胶囊样式，随三套风格自动切换。
+ * 其他界面可传入自定义 containerColor / contentColor 覆盖。
  */
 @Composable
 fun PlayAllButton(
@@ -34,7 +34,7 @@ fun PlayAllButton(
     count: Int? = null,
     enabled: Boolean = true,
     text: String = "播放全部",
-    containerColor: Color = AppTheme.palette.playAllBg,
+    containerColor: Color = Brand,
     contentColor: Color = Color.White,
 ) {
     Surface(

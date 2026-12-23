@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Edit
 import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FormatListBulleted
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -501,62 +502,84 @@ fun PlaylistsScreen(
                                 )
                             }
                         }
-                        DropdownMenu(
-                            expanded = categoryExpanded,
-                            onDismissRequest = { categoryExpanded = false },
-                            modifier = Modifier.width(240.dp),
+                        CompositionLocalProvider(
+                            LocalRippleConfiguration provides RippleConfiguration(
+                                color = Color.Transparent,
+                                rippleAlpha = RippleAlpha(0f, 0f, 0f, 0f),
+                            ),
                         ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.playlist_category_heading),
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                onClick = {},
-                                enabled = false,
-                            )
-                            playlistCategories.forEachIndexed { index, labelRes ->
-                                val selected = index == selectedCategory
-                                val count = when {
-                                    index == 0 -> selfPlaylists.size
-                                    index == 1 -> selfPlaylists.count(::isSelfPlaylist)
-                                    else -> playlistCategoryProviders.getOrNull(index)?.let { provider ->
-                                        selfPlaylists.count { !isSelfPlaylist(it) && provider in importedProvidersOf(it) }
-                                    } ?: 0
-                                }
+                            DropdownMenu(
+                                expanded = categoryExpanded,
+                                onDismissRequest = { categoryExpanded = false },
+                                modifier = Modifier.width(240.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = if (AppTheme.dark) MaterialTheme.colorScheme.surfaceContainer else Color.White,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 8.dp,
+                            ) {
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = stringResource(labelRes),
-                                            fontSize = 14.sp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            text = stringResource(R.string.playlist_category_heading),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     },
-                                    onClick = {
-                                        selectedCategory = index
-                                        categoryExpanded = false
-                                    },
-                                    trailingIcon = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = stringResource(R.string.playlist_category_count, count),
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            if (selected) {
-                                                Spacer(Modifier.width(4.dp))
-                                                Icon(
-                                                    Icons.Filled.Check,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
-                                        }
-                                    },
+                                    onClick = {},
+                                    enabled = false,
                                 )
+                                playlistCategories.forEachIndexed { index, labelRes ->
+                                    val selected = index == selectedCategory
+                                    val count = when {
+                                        index == 0 -> selfPlaylists.size
+                                        index == 1 -> selfPlaylists.count(::isSelfPlaylist)
+                                        else -> playlistCategoryProviders.getOrNull(index)?.let { provider ->
+                                            selfPlaylists.count { !isSelfPlaylist(it) && provider in importedProvidersOf(it) }
+                                        } ?: 0
+                                    }
+                                    DropdownMenuItem(
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (selected) {
+                                                    if (AppTheme.dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF0F1F3)
+                                                } else {
+                                                    Color.Transparent
+                                                },
+                                            ),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        text = {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                fontSize = 14.sp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        },
+                                        onClick = {
+                                            selectedCategory = index
+                                            categoryExpanded = false
+                                        },
+                                        trailingIcon = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = stringResource(R.string.playlist_category_count, count),
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                if (selected) {
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

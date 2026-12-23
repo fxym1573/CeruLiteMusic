@@ -333,6 +333,15 @@ fun CeruLiteApp() {
                     onSongMoreClick = { actionSong = it },
                     onOpenPlaylist = { openPlaylist(it) },
                 )
+            } else if (showSelection) {
+                SelectionScreen(
+                    songs = selectionSongs ?: allSongsForSelection,
+                    allowFileActions = selectionAllowFileActions,
+                    onClose = {
+                        showSelection = false
+                        selectionSongs = null
+                    },
+                )
             } else {
                 when (selectedTab) {
                     0 -> DiscoverScreen(
@@ -454,26 +463,6 @@ fun CeruLiteApp() {
         }
     }
 
-
-    if (showSelection) {
-        ModalBottomSheet(
-            onDismissRequest = { showSelection = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-            containerColor = MaterialTheme.colorScheme.background,
-            dragHandle = null,
-        ) {
-            SelectionScreen(
-                songs = selectionSongs ?: allSongsForSelection,
-                allowFileActions = selectionAllowFileActions,
-                onClose = {
-                    showSelection = false
-                    selectionSongs = null
-                },
-            )
-        }
-    }
 
     if (showPlayer) {
         ModalBottomSheet(

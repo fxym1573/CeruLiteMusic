@@ -554,7 +554,7 @@ fun SearchScreen(
                         onClick = { onPlayAll(visibleResults, 0) },
                         enabled = visibleResults.isNotEmpty(),
                         shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3D7EFF)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Brand),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))

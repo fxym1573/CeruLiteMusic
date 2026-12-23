@@ -141,9 +141,7 @@ fun SelectionScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(MaterialTheme.colorScheme.background),
     ) {
         Row(
             modifier = Modifier
@@ -172,7 +170,7 @@ fun SelectionScreen(
 
         Text(
             if (hasSelection) "已选择 ${selectedIds.size} 项" else "选择项目",
-            fontSize = 30.sp,
+            fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
@@ -180,7 +178,7 @@ fun SelectionScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 12.dp + com.cerulite.music.ui.MiniPlayerHeight),
+            contentPadding = PaddingValues(bottom = 12.dp),
         ) {
             items(songs, key = { it.id }) { song ->
                 Row(
@@ -241,6 +239,8 @@ fun SelectionScreen(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                // 独立界面下迷你播放器仍悬浮在底部，操作栏整体抬到其上方，避免挡住文字标签。
+                .padding(bottom = com.cerulite.music.ui.MiniPlayerHeight)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),

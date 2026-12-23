@@ -108,7 +108,7 @@ fun PlaybackCacheSettingsScreen(
         mutableStateOf((PlayerSettings.getPlaybackCacheLimitBytes(context) / CACHE_GB).coerceAtLeast(1).toString())
     }
     var qualityLimit by remember { mutableStateOf(PlayerSettings.getPlaybackCacheQualityLimit(context)) }
-    var cacheDirLabel by remember { mutableStateOf(PlaybackCache.directory(context).absolutePath) }
+    var cacheDirLabel by remember { mutableStateOf(com.cerulite.music.util.displayStoragePath(PlaybackCache.directory(context).absolutePath)) }
     var stats by remember { mutableStateOf(PlaybackCache.Stats(0L, 0, emptyList())) }
     var minor by remember { mutableStateOf(PlaybackCache.MinorStat(0L, 0) to PlaybackCache.MinorStat(0L, 0)) }
     var version by remember { mutableIntStateOf(0) }
@@ -155,7 +155,7 @@ fun PlaybackCacheSettingsScreen(
                         TextButton(
                             onClick = {
                                 PlayerSettings.resetPlaybackCacheDir(context)
-                                cacheDirLabel = PlaybackCache.directory(context).absolutePath
+                                cacheDirLabel = com.cerulite.music.util.displayStoragePath(PlaybackCache.directory(context).absolutePath)
                                 Toast.makeText(context, "已重置为默认目录，重启后生效", Toast.LENGTH_SHORT).show()
                             },
                         ) {
