@@ -10,7 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -189,7 +189,7 @@ fun PlayerQueuePanel(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.Delete, contentDescription = null, tint = Brand, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("清空播放列表", fontSize = 13.sp)
                 }

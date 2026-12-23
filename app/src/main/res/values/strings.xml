@@ -50,6 +50,13 @@
     <string name="delete">删除</string>
     <string name="delete_playlist">删除歌单</string>
     <string name="delete_playlist_confirm">确定删除该歌单？</string>
+    <string name="delete_all_playlists">删除全部歌单</string>
+    <string name="delete_all_playlists_confirm">确定删除全部 %1$d 个歌单吗？</string>
+    <string name="delete_all_playlists_note">自建歌单、平台导入歌单和歌单排序记录都会被清除，本地音乐文件不会删除。</string>
+    <string name="delete_all_playlists_confirm_btn">全部删除</string>
+    <string name="edit_playlist">编辑歌单</string>
+    <string name="edit_playlist_info">编辑歌单信息</string>
+    <string name="save">保存</string>
     <string name="playlist_import">导入歌单</string>
     <string name="playlist_import_choose_method">选择导入方式</string>
     <string name="playlist_import_from_queue">从播放列表</string>

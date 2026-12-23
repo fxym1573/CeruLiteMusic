@@ -13,7 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Delete
+import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Share
@@ -248,9 +248,9 @@ fun SelectionScreen(
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                 if (allowFileActions) {
                     SelectionAction(
-                        icon = Icons.Filled.Delete,
+                        icon = AppIcons.Delete,
                         label = "删除",
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = Brand,
                         enabled = hasSelection,
                     ) { showDeleteConfirm = true }
                 }

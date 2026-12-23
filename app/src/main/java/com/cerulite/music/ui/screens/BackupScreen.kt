@@ -17,7 +17,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Delete
+import com.cerulite.music.ui.theme.AppIcons
+import com.cerulite.music.ui.theme.Brand
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
@@ -591,7 +592,7 @@ private fun BackupFilesScreen(onBack: () -> Unit, onImportClick: () -> Unit) {
                         )
                     }
                     IconButton(onClick = { pendingDelete = info }) {
-                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete), tint = Color(0xFFE5484D))
+                        Icon(AppIcons.Delete, contentDescription = stringResource(R.string.delete), tint = Brand)
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)

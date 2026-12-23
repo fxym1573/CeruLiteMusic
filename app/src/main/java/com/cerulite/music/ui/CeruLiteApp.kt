@@ -163,6 +163,7 @@ fun CeruLiteApp() {
         showPlayer = true
     }
     val openPlaylist: (Long) -> Unit = { id ->
+        showFavorites = false
         pendingPlaylistId = id
         selectedTab = 1
     }

@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -60,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import coil.compose.AsyncImage
 import com.cerulite.music.data.JsPluginRepository
+import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.Playlist
 import com.cerulite.music.data.PlaylistDetail
 import com.cerulite.music.data.PlaylistImporter
@@ -70,16 +70,20 @@ import com.cerulite.music.data.SongSort
 import com.cerulite.music.data.SongSource
 import com.cerulite.music.ui.components.SortMenu
 import com.cerulite.music.ui.components.PlayAllButton
+import com.cerulite.music.ui.theme.AppIcons
+import com.cerulite.music.ui.theme.Brand
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
-    pluginId: String,
-    providerId: String,
-    playlistId: String,
+    pluginId: String = "",
+    providerId: String = "",
+    playlistId: String = "",
     fallbackTitle: String = "",
     fallbackCover: String? = null,
     isRank: Boolean = false,
+    localPlaylistId: Long? = null,
+    onDeletePlaylist: (() -> Unit)? = null,
     onBack: () -> Unit,
     onPlayAll: (List<Song>, Int) -> Unit,
     onPlayOne: (Song) -> Unit,
@@ -91,6 +95,7 @@ fun PlaylistDetailScreen(
     val store = remember { PlaylistStore(context) }
     val scope = rememberCoroutineScope()
     var detail by remember { mutableStateOf<PlaylistDetail?>(null) }
+    var localCover by remember { mutableStateOf<Any?>(null) }
     var loading by remember { mutableStateOf(true) }
     var sort by remember { mutableStateOf(SongSort.DEFAULT_SORT) }
     var localPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
@@ -103,8 +108,35 @@ fun PlaylistDetailScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     suspend fun loadDetail(): PlaylistDetail? {
+        if (localPlaylistId != null) {
+            val playlist = store.playlists().firstOrNull { it.id == localPlaylistId } ?: return null
+            val tracks = withContext(Dispatchers.IO) {
+                val localSongs = MusicRepository.all()
+                store.songs(localPlaylistId).mapNotNull { songId ->
+                    SongRegistry.find(songId)
+                        ?: localSongs.firstOrNull { it.id == songId }
+                        ?: store.importedSong(songId)?.let { raw ->
+                            runCatching { PlaylistImporter.restore(raw) }.getOrNull()
+                        }
+                }
+            }
+            localCover = tracks.firstOrNull()?.let { song ->
+                withContext(Dispatchers.IO) { songCoverModel(context, song) }
+            }
+            return PlaylistDetail(
+                name = playlist.name,
+                coverUrl = null,
+                tracks = tracks,
+                total = tracks.size,
+                pluginId = "",
+                providerId = "",
+                playlistId = localPlaylistId.toString(),
+            )
+        }
         if (!isRank) {
-            return JsPluginRepository.playlistDetail(context, pluginId, providerId, playlistId)
+            val loaded = JsPluginRepository.playlistDetail(context, pluginId, providerId, playlistId)
+            localCover = null
+            return loaded
         }
         val songs = JsPluginRepository.rankList(context, pluginId, providerId, playlistId)
         return PlaylistDetail(
@@ -118,7 +150,7 @@ fun PlaylistDetailScreen(
         )
     }
 
-    LaunchedEffect(pluginId, providerId, playlistId, isRank, fallbackTitle, fallbackCover) {
+    LaunchedEffect(pluginId, providerId, playlistId, isRank, localPlaylistId, fallbackTitle, fallbackCover) {
         loading = true
         hiddenDuplicateIds = emptySet()
         showSearch = false
@@ -129,7 +161,7 @@ fun PlaylistDetailScreen(
     }
 
     val title = detail?.name?.takeIf { it.isNotBlank() } ?: fallbackTitle
-    val cover = detail?.coverUrl ?: fallbackCover
+    val cover: Any? = if (localPlaylistId != null) localCover else (detail?.coverUrl ?: fallbackCover)
     val allTracks = remember(detail?.tracks, sort) { sort.apply(detail?.tracks.orEmpty()) }
     val tracks = remember(allTracks, hiddenDuplicateIds) {
         allTracks.filterNot { it.id in hiddenDuplicateIds }
@@ -194,6 +226,13 @@ fun PlaylistDetailScreen(
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    if (onDeletePlaylist != null) {
+                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.35f)) {
+                            IconButton(onClick = onDeletePlaylist) {
+                                Icon(AppIcons.Delete, contentDescription = "删除歌单", tint = Brand)
+                            }
+                        }
+                    }
                     Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.35f)) {
                         IconButton(onClick = { showPlaylistMenu = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "更多", tint = Color.White)
@@ -351,16 +390,7 @@ fun PlaylistDetailScreen(
                     softWrap = false,
                     modifier = Modifier.width(indexWidth),
                 )
-                if (song.coverUrl != null) {
-                    AsyncImage(
-                        model = song.coverUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
-                    )
-                } else {
-                    Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceVariant))
-                }
+                DetailSongCover(song = song)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -481,9 +511,10 @@ fun PlaylistDetailScreen(
                     )
                     HorizontalDivider(color = colors.outlineVariant)
                     PlaylistMenuListRow(
-                        icon = Icons.AutoMirrored.Filled.Sort,
+                        icon = AppIcons.Sort,
                         label = "歌曲检测去重",
                         trailing = "${duplicateSongs.size} 首",
+                        iconTint = Brand,
                         onClick = {
                             showPlaylistMenu = false
                             showDuplicateDialog = true
@@ -626,6 +657,35 @@ fun PlaylistDetailScreen(
                 TextButton(onClick = { showDuplicateDialog = false }) { Text("取消") }
             },
         )
+    }
+}
+
+private suspend fun songCoverModel(context: android.content.Context, song: Song): Any? =
+    if (song.sourceType == SongSource.LOCAL) {
+        withContext(Dispatchers.IO) {
+            MusicRepository.coverBytes(context, song) ?: song.coverUrl
+        }
+    } else {
+        song.coverUrl
+    }
+
+@Composable
+private fun DetailSongCover(song: Song) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var model by remember { mutableStateOf<Any?>(song.coverUrl) }
+    LaunchedEffect(song.id, song.coverUrl, song.filePath, song.sourceType) {
+        model = songCoverModel(context, song)
+    }
+    if (model != null) {
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
+        )
+    } else {
+        Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceVariant))
     }
 }
 

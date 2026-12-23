@@ -13,7 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Pause
@@ -89,7 +89,7 @@ fun DownloadManagerScreen(onBack: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = { DownloadStore.clear(context) }) {
-                Icon(Icons.Filled.Delete, contentDescription = "清空", tint = colors.onBackground)
+                Icon(AppIcons.Delete, contentDescription = "清空", tint = Brand)
             }
         }
         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))

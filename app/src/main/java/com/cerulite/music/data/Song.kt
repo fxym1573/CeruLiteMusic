@@ -65,4 +65,5 @@ data class Playlist(
     val id: Long,
     val name: String,
     val count: Int,
+    val origin: String = "",
 )

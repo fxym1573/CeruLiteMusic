@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import coil.compose.AsyncImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,15 +24,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MoreVert
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,11 +66,14 @@ import com.cerulite.music.data.PlaylistImporter
 import com.cerulite.music.data.PlaylistStore
 import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongRegistry
+import com.cerulite.music.data.SongSortMode
+import com.cerulite.music.data.SongSource
 import com.cerulite.music.data.plugin.v3.V3ImporterRegistry
 import com.cerulite.music.data.plugin.v3.V3RuntimeState
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.components.SongRow
 import com.cerulite.music.ui.components.rememberSongs
+import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.ui.theme.BrandDark
 import kotlinx.coroutines.Dispatchers
@@ -122,16 +128,16 @@ fun PlaylistsScreen(
     var showCreate by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf(TextFieldValue("")) }
     var pendingDeleteId by remember { mutableStateOf<Long?>(null) }
+    var pendingRenameId by remember { mutableStateOf<Long?>(null) }
+    var renameName by remember { mutableStateOf(TextFieldValue("")) }
+    var showDeleteAllDialog by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableIntStateOf(1) }
     var categoryExpanded by remember { mutableStateOf(false) }
-    var deleteMode by remember { mutableStateOf(false) }
-    var sortMode by remember { mutableStateOf(0) }
+    // 0：按添加时间降序（最新在前）；1：按添加时间升序（最早在前）
+    var sortMode by remember { mutableIntStateOf(0) }
+    var showSortSheet by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var showPlatformImport by remember { mutableStateOf(false) }
-    var showPlaylistMenu by remember { mutableStateOf(false) }
-    var showAddAllDialog by remember { mutableStateOf(false) }
-    var showNoCoverDialog by remember { mutableStateOf(false) }
-    var showDuplicateDialog by remember { mutableStateOf(false) }
     var platformInput by remember { mutableStateOf("") }
     var selectedPlatformKey by remember { mutableStateOf("") }
     var platformImporting by remember { mutableStateOf(false) }
@@ -139,46 +145,46 @@ fun PlaylistsScreen(
     val scope = rememberCoroutineScope()
 
     val allPlaylists = remember(songs, refreshKey) { store.playlists() }
-    // 按歌单内歌曲的 providerId 推断歌单来源，平台分类据此过滤。
-    val playlistProviders = remember(allPlaylists, refreshKey) {
+    // 歌单封面取第一首单曲的封面（含本地内嵌封面与在线歌曲封面）
+    val playlistFirstSongs = remember(allPlaylists, songs, refreshKey) {
         allPlaylists.associate { playlist ->
-            val providers = store.songs(playlist.id).mapNotNull { songId ->
-                SongRegistry.find(songId)?.providerId?.takeIf { it.isNotBlank() }
-                    ?: store.importedSong(songId)?.let { raw ->
-                        runCatching { PlaylistImporter.restore(raw).providerId }.getOrNull()
-                    }?.takeIf { it.isNotBlank() }
-            }.toSet()
-            playlist.id to providers
+            val firstSongId = store.songs(playlist.id).firstOrNull()
+            val song = firstSongId?.let { SongRegistry.find(it) }
+                ?: firstSongId?.let { id -> songs.firstOrNull { it.id == id } }
+                ?: firstSongId?.let { id ->
+                    store.importedSong(id)?.let { raw ->
+                        runCatching { PlaylistImporter.restore(raw) }.getOrNull()
+                    }
+                }
+            playlist.id to song
         }
     }
     val detail = allPlaylists.firstOrNull { it.id == detailId }
-    val detailSongs = remember(detailId, songs, refreshKey) {
-        detailId?.let { id ->
-            store.songs(id).mapNotNull { songId ->
-                SongRegistry.find(songId) ?: store.importedSong(songId)?.let { raw ->
-                    runCatching { PlaylistImporter.restore(raw) }.getOrNull()?.also { SongRegistry.register(it) }
-                }
-            }
-        }.orEmpty()
-    }
-    val noCoverSongs = remember(detailSongs) {
-        detailSongs.filter { it.coverUrl.isNullOrBlank() && it.albumId == 0L }
-    }
-    val duplicateSongs = remember(detailSongs) { findDuplicateSongs(detailSongs) }
-    val selfPlaylists = remember(allPlaylists, sortMode) {
+    val selfPlaylists = remember(allPlaylists, sortMode, refreshKey) {
         val base = allPlaylists.filter { it.id != PlaylistStore.FAVORITES_ID }
-        when (sortMode) {
-            1 -> base.sortedBy { it.name }
-            2 -> base.sortedByDescending { it.count }
-            else -> base
+        if (sortMode == 0) {
+            base.sortedWith(compareByDescending<Playlist> { store.playlistCreatedAt(it.id) }.thenByDescending { it.id })
+        } else {
+            base.sortedWith(compareBy<Playlist> { store.playlistCreatedAt(it.id) }.thenBy { it.id })
         }
     }
-    val visiblePlaylists = remember(selfPlaylists, selectedCategory, playlistProviders) {
+    // 歌单归属以创建时记录的来源为准：手动新建/队列导入及旧歌单归「自建」，
+    // 平台导入的歌单才按导入来源平台归类，不再受歌单内歌曲的 providerId 影响。
+    fun isSelfPlaylist(playlist: Playlist): Boolean =
+        !playlist.origin.startsWith(PlaylistStore.ORIGIN_IMPORTED_PREFIX)
+    fun importedProvidersOf(playlist: Playlist): Set<String> =
+        if (playlist.origin.startsWith(PlaylistStore.ORIGIN_IMPORTED_PREFIX)) {
+            playlist.origin.removePrefix(PlaylistStore.ORIGIN_IMPORTED_PREFIX)
+                .split(',').filter { it.isNotBlank() }.toSet()
+        } else {
+            emptySet()
+        }
+    val visiblePlaylists = remember(selfPlaylists, selectedCategory) {
         val provider = playlistCategoryProviders.getOrNull(selectedCategory)
         when {
             selectedCategory == 0 -> selfPlaylists
-            selectedCategory == 1 -> selfPlaylists.filter { playlistProviders[it.id].isNullOrEmpty() }
-            provider != null -> selfPlaylists.filter { provider in playlistProviders[it.id].orEmpty() }
+            selectedCategory == 1 -> selfPlaylists.filter(::isSelfPlaylist)
+            provider != null -> selfPlaylists.filter { !isSelfPlaylist(it) && provider in importedProvidersOf(it) }
             else -> emptyList()
         }
     }
@@ -212,9 +218,6 @@ fun PlaylistsScreen(
         ?: context.getString(R.string.source_default)
 
     val categoryLabel = stringResource(playlistCategories[selectedCategory])
-    val sortLabels = listOf(R.string.playlist_sort_default, R.string.playlist_sort_name, R.string.playlist_sort_count)
-    val sortLabel = stringResource(sortLabels[sortMode])
-    val deleteHint = stringResource(R.string.playlist_delete_hint)
 
     val invertedButtonColors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.onBackground,
@@ -231,7 +234,9 @@ fun PlaylistsScreen(
                         SongRegistry.register(song)
                         song.id
                     }
-                    val playlistId = store.create(playlistName)
+                    val providers = tracks.mapNotNull { it.providerId.ifBlank { it.source } }.distinct()
+                    val origin = PlaylistStore.ORIGIN_IMPORTED_PREFIX + providers.joinToString(",")
+                    val playlistId = store.create(playlistName, origin)
                     ids.forEach { store.add(playlistId, it) }
                     ids.size
                 }
@@ -266,7 +271,7 @@ fun PlaylistsScreen(
                         R.string.playlist_import_queue_name,
                         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date()),
                     )
-                    val playlistId = store.create(name)
+                    val playlistId = store.create(name, PlaylistStore.ORIGIN_SELF)
                     queueSongs.forEach { store.add(playlistId, it.id) }
                     name to queueSongs.size
                 }
@@ -393,7 +398,9 @@ fun PlaylistsScreen(
                         context.getString(R.string.playlist_import_default_name,
                             SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()))
                     }
-                    val playlistId = store.create(name)
+                    val providers = imported.mapNotNull { it.providerId.ifBlank { it.source } }.distinct()
+                    val origin = PlaylistStore.ORIGIN_IMPORTED_PREFIX + providers.joinToString(",")
+                    val playlistId = store.create(name, origin)
                     imported.forEach { track ->
                         val song = PlaylistImporter.toSong(track)
                         store.saveImportedSong(song.id, track.raw)
@@ -424,86 +431,19 @@ fun PlaylistsScreen(
     }
 
     if (detail != null) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { detailId = null }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                }
-                Text(
-                    text = detail.name,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { showPlaylistMenu = true }) {
-                    Icon(
-                        Icons.Filled.MoreVert,
-                        contentDescription = "更多",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (detail.id != PlaylistStore.FAVORITES_ID) {
-                    IconButton(onClick = { pendingDeleteId = detail.id }) {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = stringResource(R.string.delete),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .fillMaxWidth()
-                    .height(110.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(listOf(Brand, BrandDark))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.songs_count, detail.count),
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 12.sp,
-                    )
-                }
-            }
-
-            Button(
-                onClick = { if (detailSongs.isNotEmpty()) onPlayAll(detailSongs, 0) },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Brand),
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.play_all))
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
-            ) {
-                items(detailSongs, key = { it.id }) { song ->
-                    SongRow(song = song, onClick = { onPlayOne(song) }, onMoreClick = { onSongMoreClick(song) })
-                }
-            }
-        }
+        val currentDetail = detail
+        PlaylistDetailScreen(
+            localPlaylistId = currentDetail.id,
+            fallbackTitle = currentDetail.name,
+            onDeletePlaylist = if (currentDetail.id != PlaylistStore.FAVORITES_ID) {
+                { pendingDeleteId = currentDetail.id }
+            } else null,
+            onBack = { detailId = null },
+            onPlayAll = onPlayAll,
+            onPlayOne = onPlayOne,
+            onSongMoreClick = onSongMoreClick,
+            onBatchOperate = onBatchOperate,
+        )
     } else {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -520,29 +460,18 @@ fun PlaylistsScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
-                        onClick = {
-                            deleteMode = !deleteMode
-                            if (deleteMode) Toast.makeText(context, deleteHint, Toast.LENGTH_SHORT).show()
-                        },
-                        enabled = visiblePlaylists.isNotEmpty(),
-                    ) {
+                    IconButton(onClick = { showDeleteAllDialog = true }) {
                         Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = stringResource(R.string.delete),
-                            tint = if (deleteMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            AppIcons.Delete,
+                            contentDescription = stringResource(R.string.delete_all_playlists),
+                            tint = Brand,
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            sortMode = (sortMode + 1) % sortLabels.size
-                            Toast.makeText(context, sortLabel, Toast.LENGTH_SHORT).show()
-                        },
-                    ) {
+                    IconButton(onClick = { showSortSheet = true }) {
                         Icon(
-                            Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            AppIcons.Sort,
+                            contentDescription = "排序方式",
+                            tint = Brand,
                         )
                     }
                     Box {
@@ -592,9 +521,9 @@ fun PlaylistsScreen(
                                 val selected = index == selectedCategory
                                 val count = when {
                                     index == 0 -> selfPlaylists.size
-                                    index == 1 -> selfPlaylists.count { playlistProviders[it.id].isNullOrEmpty() }
+                                    index == 1 -> selfPlaylists.count(::isSelfPlaylist)
                                     else -> playlistCategoryProviders.getOrNull(index)?.let { provider ->
-                                        selfPlaylists.count { provider in playlistProviders[it.id].orEmpty() }
+                                        selfPlaylists.count { !isSelfPlaylist(it) && provider in importedProvidersOf(it) }
                                     } ?: 0
                                 }
                                 DropdownMenuItem(
@@ -607,7 +536,6 @@ fun PlaylistsScreen(
                                     },
                                     onClick = {
                                         selectedCategory = index
-                                        deleteMode = false
                                         categoryExpanded = false
                                     },
                                     trailingIcon = {
@@ -750,50 +678,29 @@ fun PlaylistsScreen(
                             Box {
                                 PlaylistGridItem(
                                     playlist = playlist,
-                                    onClick = {
-                                        if (deleteMode) pendingDeleteId = playlist.id else detailId = playlist.id
+                                    firstSong = playlistFirstSongs[playlist.id],
+                                    onClick = { detailId = playlist.id },
+                                    onEditClick = {
+                                        pendingRenameId = playlist.id
+                                        renameName = TextFieldValue(playlist.name)
                                     },
+                                    onDeleteClick = { pendingDeleteId = playlist.id },
                                 )
-                                if (deleteMode) {
-                                    IconButton(
-                                        onClick = { pendingDeleteId = playlist.id },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(6.dp)
-                                            .size(32.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.error),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Delete,
-                                            contentDescription = stringResource(R.string.delete),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                } else {
-                                    val liked = favoriteRevision.let {
-                                        FavoritePlaylistStore.contains(context, playlist.id)
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            FavoritePlaylistStore.set(context, playlist.id, !liked)
-                                            favoriteRevision += 1
-                                        },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(6.dp)
-                                            .size(32.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.88f)),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                            contentDescription = null,
-                                            tint = if (liked) Color(0xFFE53935) else Color(0xFF8A939E),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                val liked = favoriteRevision.let {
+                                    FavoritePlaylistStore.contains(context, playlist.id)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        FavoritePlaylistStore.set(context, playlist.id, !liked)
+                                        favoriteRevision += 1
+                                    },
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Favorite,
+                                        contentDescription = stringResource(R.string.favorite),
+                                        tint = if (liked) Color(0xFFE53935) else Color.White,
+                                    )
                                 }
                             }
                         }
@@ -819,7 +726,7 @@ fun PlaylistsScreen(
                 TextButton(onClick = {
                     val name = newName.text.trim()
                     if (name.isNotEmpty()) {
-                        store.create(name)
+                        store.create(name, PlaylistStore.ORIGIN_SELF)
                         newName = TextFieldValue("")
                         refreshKey++
                     }
@@ -830,29 +737,212 @@ fun PlaylistsScreen(
         )
     }
 
-    if (pendingDeleteId != null) {
+    if (pendingRenameId != null) {
         AlertDialog(
-            onDismissRequest = { pendingDeleteId = null },
-            title = { Text(stringResource(R.string.delete_playlist)) },
-            text = { Text(stringResource(R.string.delete_playlist_confirm)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val id = pendingDeleteId
-                    if (id != null) store.delete(id)
-                    if (id == detailId) detailId = null
-                    pendingDeleteId = null
-                    deleteMode = false
-                    refreshKey++
-                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            onDismissRequest = { pendingRenameId = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.edit_playlist_info),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1F2329),
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { pendingRenameId = null },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.cancel),
+                            tint = Color(0xFF646A73),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { pendingDeleteId = null }) { Text(stringResource(R.string.cancel)) } },
+            text = {
+                Column {
+                    Text(
+                        stringResource(R.string.playlist_name_hint),
+                        fontSize = 13.sp,
+                        color = Color(0xFF646A73),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = renameName,
+                        onValueChange = { renameName = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Brand,
+                            unfocusedBorderColor = Color(0xFFD0D5DD),
+                            focusedTextColor = Color(0xFF1F2329),
+                            unfocusedTextColor = Color(0xFF1F2329),
+                        ),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = pendingRenameId
+                        val name = renameName.text.trim()
+                        if (id != null && name.isNotEmpty()) {
+                            store.rename(id, name)
+                            refreshKey++
+                        }
+                        pendingRenameId = null
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Brand,
+                        contentColor = Color.White,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Text(stringResource(R.string.save), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Button(
+                    onClick = { pendingRenameId = null },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF2F4F7),
+                        contentColor = Color(0xFF1F2329),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Text(stringResource(R.string.cancel), fontSize = 14.sp)
+                }
+            },
         )
     }
 
-    if (showPlaylistMenu && detail != null) {
-        val currentDetail = detail
+    if (pendingDeleteId != null) {
+        val targetName = allPlaylists.firstOrNull { it.id == pendingDeleteId }?.name.orEmpty()
+        AlertDialog(
+            onDismissRequest = { pendingDeleteId = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    stringResource(R.string.delete_playlist),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1F2329),
+                )
+            },
+            text = {
+                Text(
+                    "是否删除「$targetName」？",
+                    fontSize = 13.sp,
+                    color = Color(0xFF646A73),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = pendingDeleteId
+                        if (id != null) store.delete(id)
+                        if (id == detailId) detailId = null
+                        pendingDeleteId = null
+                        refreshKey++
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFEECEC),
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Text("确定", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Button(
+                    onClick = { pendingDeleteId = null },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF2F4F7),
+                        contentColor = Color(0xFF1F2329),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Text(stringResource(R.string.cancel), fontSize = 14.sp)
+                }
+            },
+        )
+    }
+
+    if (showDeleteAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    stringResource(R.string.delete_all_playlists),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1F2329),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.delete_all_playlists_confirm, selfPlaylists.size) +
+                        "\n\n" + stringResource(R.string.delete_all_playlists_note),
+                    fontSize = 13.sp,
+                    color = Color(0xFF646A73),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        store.clearPlaylistsExceptFavorites()
+                        detailId = null
+                        showDeleteAllDialog = false
+                        refreshKey++
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFEECEC),
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Text(stringResource(R.string.delete_all_playlists_confirm_btn), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Button(
+                    onClick = { showDeleteAllDialog = false },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF2F4F7),
+                        contentColor = Color(0xFF1F2329),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Text(stringResource(R.string.cancel), fontSize = 14.sp)
+                }
+            },
+        )
+    }
+
+    if (showSortSheet) {
         ModalBottomSheet(
-            onDismissRequest = { showPlaylistMenu = false },
+            onDismissRequest = { showSortSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
@@ -860,229 +950,64 @@ fun PlaylistsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = 28.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
+                Text(
+                    text = "排序方式",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(10.dp))
+                val accent = Brand
+                listOf(SongSortMode.DATE_DESC, SongSortMode.DATE_ASC).forEachIndexed { index, mode ->
+                    val selected = sortMode == index
+                    Surface(
+                        color = if (selected) {
+                            if (AppTheme.style == com.cerulite.music.data.AppStyle.ORIGINAL) {
+                                Color(0xFFE6F7F4)
+                            } else {
+                                Brand.copy(alpha = 0.16f)
+                            }
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
-                            .size(50.dp)
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Brush.linearGradient(listOf(Brand, BrandDark))),
-                        contentAlignment = Alignment.Center,
+                            .clickable {
+                                sortMode = index
+                                showSortSheet = false
+                            },
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (mode == SongSortMode.DATE_DESC) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                                    contentDescription = null,
+                                    tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = mode.label,
+                                fontSize = 15.sp,
+                                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Icon(Icons.Filled.Check, contentDescription = null, tint = accent)
+                            }
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = currentDetail.name,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "共 ${currentDetail.count} 首 · 歌单设置",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PlaylistMenuActionCard(
-                        icon = Icons.Filled.Add,
-                        label = "全部加入歌单",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            showPlaylistMenu = false
-                            showAddAllDialog = true
-                        },
-                    )
-                    PlaylistMenuActionCard(
-                        icon = Icons.AutoMirrored.Filled.QueueMusic,
-                        label = "批量操作",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            showPlaylistMenu = false
-                            onBatchOperate(detailSongs)
-                        },
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-                ) {
-                    PlaylistMenuListRow(
-                        icon = Icons.Filled.MusicNote,
-                        label = "歌曲无封面修复",
-                        trailing = "${noCoverSongs.size} 首",
-                        onClick = {
-                            showPlaylistMenu = false
-                            showNoCoverDialog = true
-                        },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    PlaylistMenuListRow(
-                        icon = Icons.AutoMirrored.Filled.Sort,
-                        label = "歌曲检测去重",
-                        trailing = "${duplicateSongs.size} 首",
-                        onClick = {
-                            showPlaylistMenu = false
-                            showDuplicateDialog = true
-                        },
-                    )
                 }
             }
         }
-    }
-
-    if (showAddAllDialog && detail != null) {
-        val currentDetail = detail
-        val targets = allPlaylists.filter { it.id != currentDetail.id }
-        AlertDialog(
-            onDismissRequest = { showAddAllDialog = false },
-            title = { Text("全部加入歌单") },
-            text = {
-                if (targets.isEmpty()) {
-                    Text("暂无其他歌单")
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(targets, key = { it.id }) { target ->
-                            TextButton(
-                                onClick = {
-                                    val ids = detailSongs.map { it.id }
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            ids.forEach { songId -> store.add(target.id, songId) }
-                                        }
-                                        refreshKey++
-                                        Toast.makeText(context, "已加入《${target.name}》 ${ids.size} 首", Toast.LENGTH_SHORT).show()
-                                    }
-                                    showAddAllDialog = false
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = target.name,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showAddAllDialog = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-
-    if (showNoCoverDialog) {
-        AlertDialog(
-            onDismissRequest = { showNoCoverDialog = false },
-            title = { Text("歌曲无封面修复") },
-            text = {
-                Column {
-                    Text(
-                        text = if (noCoverSongs.isEmpty()) "没有检测到无封面歌曲" else "检测到 ${noCoverSongs.size} 首无封面歌曲",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (noCoverSongs.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                            items(noCoverSongs, key = { it.id }) { song ->
-                                Text(
-                                    text = song.title,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(vertical = 4.dp),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (noCoverSongs.isNotEmpty()) {
-                        MusicRepository.scanAsync(context)
-                        Toast.makeText(context, "已重新扫描本地音乐", Toast.LENGTH_SHORT).show()
-                    }
-                    showNoCoverDialog = false
-                }) { Text(if (noCoverSongs.isEmpty()) "知道了" else "重新扫描", color = Brand) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNoCoverDialog = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-
-    if (showDuplicateDialog && detail != null) {
-        val currentDetail = detail
-        AlertDialog(
-            onDismissRequest = { showDuplicateDialog = false },
-            title = { Text("歌曲检测去重") },
-            text = {
-                Column {
-                    Text(
-                        text = if (duplicateSongs.isEmpty()) "没有检测到重复歌曲" else "检测到 ${duplicateSongs.size} 首重复歌曲，将保留每组的第一首",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (duplicateSongs.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                            items(duplicateSongs, key = { it.id }) { song ->
-                                Text(
-                                    text = song.title,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(vertical = 4.dp),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (duplicateSongs.isNotEmpty()) {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                duplicateSongs.forEach { song -> store.remove(currentDetail.id, song.id) }
-                            }
-                            refreshKey++
-                            Toast.makeText(context, "已移除 ${duplicateSongs.size} 首重复歌曲", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    showDuplicateDialog = false
-                }) { Text(if (duplicateSongs.isEmpty()) "知道了" else "移除重复项", color = Brand) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDuplicateDialog = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
     }
 
     if (showImport) {
@@ -1334,8 +1259,23 @@ private fun ImportOptionCard(
 @Composable
 private fun PlaylistGridItem(
     playlist: Playlist,
+    firstSong: Song?,
     onClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var cover by remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(firstSong?.id, firstSong?.coverUrl, firstSong?.filePath) {
+        val song = firstSong
+        cover = withContext(Dispatchers.IO) {
+            when {
+                song == null -> null
+                song.sourceType == SongSource.LOCAL -> MusicRepository.coverBytes(context, song) ?: song.coverUrl
+                else -> song.coverUrl
+            }
+        }
+    }
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
@@ -1349,7 +1289,16 @@ private fun PlaylistGridItem(
                     .background(Brush.linearGradient(listOf(Brand, BrandDark))),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
+                if (cover != null) {
+                    AsyncImage(
+                        model = cover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
+                }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Text(
@@ -1359,11 +1308,45 @@ private fun PlaylistGridItem(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
-                Text(
-                    text = stringResource(R.string.songs_count, playlist.count),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.songs_count, playlist.count),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onEditClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = stringResource(R.string.edit_playlist),
+                            tint = Brand,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onDeleteClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            AppIcons.Delete,
+                            contentDescription = stringResource(R.string.delete),
+                            tint = Brand,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1423,6 +1406,7 @@ fun PlaylistMenuListRow(
     label: String,
     trailing: String,
     onClick: () -> Unit,
+    iconTint: Color? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1434,7 +1418,7 @@ fun PlaylistMenuListRow(
         Icon(
             icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(12.dp))
@@ -1457,23 +1441,4 @@ fun PlaylistMenuListRow(
             modifier = Modifier.size(18.dp),
         )
     }
-}
-
-private fun findDuplicateSongs(songs: List<Song>): List<Song> {
-    val seen = mutableSetOf<String>()
-    val duplicates = mutableListOf<Song>()
-    songs.forEach { song ->
-        val name = song.fileName.ifBlank { song.title }
-            .trim()
-            .lowercase(Locale.ROOT)
-        val key = if (name.isNotBlank()) {
-            "name:$name|size:${if (song.fileSize > 0L) song.fileSize.toString() else "unknown"}"
-        } else if (song.filePath.isNotBlank()) {
-            "path:" + java.io.File(song.filePath).absolutePath.lowercase(Locale.ROOT)
-        } else {
-            "uri:${song.uri.lowercase(Locale.ROOT)}|id:${song.id}"
-        }
-        if (!seen.add(key)) duplicates += song
-    }
-    return duplicates
 }

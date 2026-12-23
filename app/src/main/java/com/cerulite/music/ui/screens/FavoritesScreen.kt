@@ -2,6 +2,7 @@ package com.cerulite.music.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -28,17 +30,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.R
 import com.cerulite.music.data.FavoritePlaylistStore
+import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.Playlist
 import com.cerulite.music.data.PlaylistImporter
 import com.cerulite.music.data.PlaylistStore
 import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongRegistry
+import com.cerulite.music.data.SongSource
 import com.cerulite.music.ui.components.SongRow
 import com.cerulite.music.ui.components.rememberSongs
 import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.ui.theme.Brand
 import com.cerulite.music.ui.theme.BrandDark
 import com.cerulite.music.ui.theme.BrandDeep
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun FavoritesScreen(
@@ -67,6 +73,20 @@ fun FavoritesScreen(
     val favoritePlaylists = remember(refreshKey) {
         val likedIds = FavoritePlaylistStore.get(context)
         store.playlists().filter { it.id in likedIds }
+    }
+    // 封面取第一首单曲（含本地内嵌封面与在线歌曲封面），与「我的歌单」页一致
+    val favoritePlaylistFirstSongs = remember(favoritePlaylists, songs, refreshKey) {
+        favoritePlaylists.associate { playlist ->
+            val firstSongId = store.songs(playlist.id).firstOrNull()
+            val song = firstSongId?.let { SongRegistry.find(it) }
+                ?: firstSongId?.let { id -> songs.firstOrNull { it.id == id } }
+                ?: firstSongId?.let { id ->
+                    store.importedSong(id)?.let { raw ->
+                        runCatching { PlaylistImporter.restore(raw) }.getOrNull()
+                    }
+                }
+            playlist.id to song
+        }
     }
 
     val tabs = listOf(
@@ -172,6 +192,7 @@ fun FavoritesScreen(
                 items(favoritePlaylists, key = { it.id }) { playlist ->
                     FavoritePlaylistRow(
                         playlist = playlist,
+                        firstSong = favoritePlaylistFirstSongs[playlist.id],
                         onClick = { onOpenPlaylist(playlist.id) },
                         onFavoriteClick = {
                             FavoritePlaylistStore.set(context, playlist.id, false)
@@ -202,9 +223,22 @@ fun FavoritesScreen(
 @Composable
 private fun FavoritePlaylistRow(
     playlist: Playlist,
+    firstSong: Song?,
     onClick: () -> Unit,
     onFavoriteClick: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var cover by remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(firstSong?.id, firstSong?.coverUrl, firstSong?.filePath) {
+        val song = firstSong
+        cover = withContext(Dispatchers.IO) {
+            when {
+                song == null -> null
+                song.sourceType == SongSource.LOCAL -> MusicRepository.coverBytes(context, song) ?: song.coverUrl
+                else -> song.coverUrl
+            }
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -219,12 +253,21 @@ private fun FavoritePlaylistRow(
                 .background(Brush.linearGradient(listOf(Brand, BrandDark))),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.Filled.QueueMusic,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp),
-            )
+            if (cover != null) {
+                AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    Icons.Filled.QueueMusic,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
         Column(
             modifier = Modifier

@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
+import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Help
@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -106,7 +105,14 @@ import com.cerulite.music.ui.theme.StatusGreen
 import com.cerulite.music.ui.theme.StatusGreenBg
 import com.cerulite.music.util.AppLogger
 
-private data class FeatureItemData(val icon: ImageVector, val titleRes: Int, val descRes: Int, val iconColor: Color, val iconBg: Color)
+private data class FeatureItemData(
+    val icon: ImageVector,
+    val titleRes: Int,
+    val descRes: Int,
+    val iconColor: Color,
+    val iconBg: Color,
+    val themeTint: Boolean = false,
+)
 
 private const val CARD_TITLE_FONT_SP = 14f
 private const val CARD_STATUS_FONT_SP = 12f
@@ -291,7 +297,7 @@ fun SourceConfigScreen(
     val featureItems = listOf(
         FeatureItemData(Icons.Filled.DeviceHub, R.string.source_feature_route, R.string.source_feature_route_desc, PluginPurple, PluginPurpleBg),
         FeatureItemData(Icons.Filled.Download, R.string.source_feature_import, R.string.source_feature_import_desc, PluginGreen, PluginGreenBg),
-        FeatureItemData(Icons.Filled.Sort, R.string.source_feature_sort, R.string.source_feature_sort_desc, PluginPurple, PluginPurpleBg),
+        FeatureItemData(AppIcons.Sort, R.string.source_feature_sort, R.string.source_feature_sort_desc, PluginPurple, PluginPurpleBg, themeTint = true),
         FeatureItemData(Icons.Filled.Route, R.string.source_feature_check, R.string.source_feature_check_desc, PluginOrange, PluginOrangeBg),
     )
 
@@ -886,7 +892,7 @@ private fun JsPluginCard(
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.source_menu_delete), fontSize = 14.sp, color = Color(0xFFE5484D)) },
                             leadingIcon = {
-                                Icon(Icons.Filled.Delete, contentDescription = null, tint = Color(0xFFE5484D), modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.Delete, contentDescription = null, tint = Brand, modifier = Modifier.size(18.dp))
                             },
                             onClick = {
                                 menuExpanded = false
@@ -993,7 +999,12 @@ private fun FeatureExplanation(item: FeatureItemData) {
             modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(item.iconBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(item.icon, contentDescription = null, tint = item.iconColor, modifier = Modifier.size(18.dp))
+            Icon(
+                item.icon,
+                contentDescription = null,
+                tint = if (item.themeTint) Brand else item.iconColor,
+                modifier = Modifier.size(18.dp),
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

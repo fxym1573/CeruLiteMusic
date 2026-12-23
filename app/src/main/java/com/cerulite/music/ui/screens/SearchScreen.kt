@@ -16,7 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
@@ -452,9 +452,9 @@ fun SearchScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Icon(
-                            Icons.Filled.Delete,
+                            AppIcons.Delete,
                             contentDescription = "清空搜索历史",
-                            tint = colors.onSurfaceVariant,
+                            tint = Brand,
                             modifier = Modifier
                                 .size(20.dp)
                                 .clickable {

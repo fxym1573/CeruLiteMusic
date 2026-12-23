@@ -27,7 +27,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SwapVert
+import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -234,7 +234,7 @@ fun LibraryScreen(
             }
             Spacer(Modifier.width(8.dp))
             IconButton(onClick = { showSortSheet = true }) {
-                Icon(Icons.Filled.SwapVert, contentDescription = "排序方式")
+                Icon(AppIcons.Sort, contentDescription = "排序方式", tint = Brand)
             }
             IconButton(onClick = onSelectionClick) {
                 Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = "选择项目")
