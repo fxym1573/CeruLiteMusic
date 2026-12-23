@@ -495,7 +495,10 @@ fun PlaylistsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+            ) {
                 items(detailSongs, key = { it.id }) { song ->
                     SongRow(song = song, onClick = { onPlayOne(song) }, onMoreClick = { onSongMoreClick(song) })
                 }
@@ -733,7 +736,12 @@ fun PlaylistsScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = 4.dp + com.cerulite.music.ui.MiniPlayerHeight,
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f),

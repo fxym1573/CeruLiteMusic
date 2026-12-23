@@ -100,7 +100,12 @@ fun BackupScreen(onBack: () -> Unit) {
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+    ) {
         BackupTopBar(onBack = onBack, title = stringResource(R.string.backup_title))
 
         Spacer(Modifier.height(8.dp))

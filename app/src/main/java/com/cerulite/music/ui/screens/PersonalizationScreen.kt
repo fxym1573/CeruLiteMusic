@@ -52,7 +52,8 @@ fun PersonalizationScreen(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = com.cerulite.music.ui.MiniPlayerHeight),
     ) {
         Box(
             modifier = Modifier

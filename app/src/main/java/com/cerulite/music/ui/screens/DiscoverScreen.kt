@@ -43,6 +43,7 @@ import com.cerulite.music.data.PluginPlaylist
 import com.cerulite.music.data.PluginRankBoard
 import com.cerulite.music.data.Song
 import com.cerulite.music.ui.components.PlatformChip
+import com.cerulite.music.ui.MiniPlayerHeight
 import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.util.AppLogger
 import com.cerulite.music.util.PlatformNames
@@ -168,7 +169,7 @@ fun DiscoverScreen(
     } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(bottom = 16.dp + MiniPlayerHeight),
         ) {
             item { topSection() }
 

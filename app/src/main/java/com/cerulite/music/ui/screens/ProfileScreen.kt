@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.cerulite.music.R
 import com.cerulite.music.data.PlaybackHistoryStore
 import com.cerulite.music.data.PlaylistStore
+import com.cerulite.music.ui.MiniPlayerHeight
 import com.cerulite.music.ui.components.AppUpdateDialog
 import com.cerulite.music.ui.components.rememberSongs
 import com.cerulite.music.ui.theme.AppTheme
@@ -110,7 +111,8 @@ fun ProfileScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .padding(bottom = MiniPlayerHeight),
     ) {
         Spacer(Modifier.height(16.dp))
 

@@ -432,7 +432,12 @@ fun SearchScreen(
         if (submitted.isBlank()) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 8.dp + com.cerulite.music.ui.MiniPlayerHeight,
+                ),
             ) {
                 item {
                     Row(
@@ -571,7 +576,10 @@ fun SearchScreen(
                 0 -> if (visibleResults.isEmpty() && !searching) {
                     EmptyResults()
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+                    ) {
                         itemsIndexed(visibleResults, key = { _, song -> song.id }) { index, song ->
                             SearchResultRow(
                                 index = index + 1,
@@ -588,7 +596,10 @@ fun SearchScreen(
                 3 -> if (playlistResults.isEmpty() && !extraLoading) {
                     EmptyResults()
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+                    ) {
                         itemsIndexed(playlistResults, key = { _, p -> "${p.pluginId}:${p.providerId}:${p.id}" }) { index, playlist ->
                             if (index >= playlistResults.size - 3 && playlistHasMore) {
                                 LaunchedEffect(Unit) { loadMorePlaylists() }
@@ -611,7 +622,10 @@ fun SearchScreen(
                 4 -> if (visibleResults.isEmpty() && !searching) {
                     EmptyResults()
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+                    ) {
                         itemsIndexed(visibleResults, key = { _, song -> song.id }) { index, song ->
                             LyricResultRow(
                                 index = index + 1,
@@ -669,7 +683,10 @@ private fun BrowseResults(items: List<BrowseItem>, loading: Boolean) {
         EmptyResults()
         return
     }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+    ) {
         itemsIndexed(items, key = { _, item -> item.key }) { _, item ->
             BrowseRow(item)
         }
@@ -964,7 +981,12 @@ private fun LyricResults(lyrics: PluginLyrics?, loading: Boolean) {
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 12.dp,
+            bottom = 12.dp + com.cerulite.music.ui.MiniPlayerHeight,
+        ),
     ) {
         item {
             Text(

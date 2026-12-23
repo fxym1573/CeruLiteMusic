@@ -98,7 +98,10 @@ fun HistoryScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
 
-        LazyColumn(modifier = Modifier.weight(1f)) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+        ) {
             items(entries, key = { "${it.song.id}-${it.song.sourceType.name}-${it.playedAt}" }) { entry ->
                 Column {
                     SongRow(

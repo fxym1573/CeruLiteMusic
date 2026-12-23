@@ -324,7 +324,8 @@ fun SourceConfigScreen(
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = com.cerulite.music.ui.MiniPlayerHeight),
         ) {
             Spacer(Modifier.height(8.dp))
             Text(

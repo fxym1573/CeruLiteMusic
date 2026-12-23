@@ -573,7 +573,12 @@ fun MoreSettingsScreen(
                 searchActive -> {
                     LazyColumn(
                         modifier = Modifier.padding(padding).fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 10.dp,
+                            bottom = 10.dp + com.cerulite.music.ui.MiniPlayerHeight,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item { Text("找到 ${matchedEntries.size} 项设置", fontSize = 12.sp, color = InkMuted) }
@@ -605,7 +610,12 @@ fun MoreSettingsScreen(
                     val gi = selectedGroup!!
                     LazyColumn(
                         modifier = Modifier.padding(padding).fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 10.dp,
+                            bottom = 10.dp + com.cerulite.music.ui.MiniPlayerHeight,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item { Text("更多设置   /   ${groups[gi].title}", fontSize = 12.sp, color = InkMuted) }
@@ -616,7 +626,12 @@ fun MoreSettingsScreen(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.padding(padding).fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 10.dp,
+                            bottom = 10.dp + com.cerulite.music.ui.MiniPlayerHeight,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item {

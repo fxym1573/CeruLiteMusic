@@ -147,7 +147,10 @@ fun FavoritesScreen(
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
         if (selectedTab == 0 && favoriteSongs.isNotEmpty()) {
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+            ) {
                 items(favoriteSongs, key = { it.id }) { song ->
                     SongRow(
                         song = song,
@@ -162,7 +165,10 @@ fun FavoritesScreen(
                 }
             }
         } else if (selectedTab == 1 && favoritePlaylists.isNotEmpty()) {
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+            ) {
                 items(favoritePlaylists, key = { it.id }) { playlist ->
                     FavoritePlaylistRow(
                         playlist = playlist,

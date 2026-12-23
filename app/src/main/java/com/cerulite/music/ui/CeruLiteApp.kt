@@ -78,7 +78,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // 悬浮迷你播放器高度：封面 44dp + 上下 padding 16dp + 进度条 3dp
-private val MiniPlayerHeight = 63.dp
+val MiniPlayerHeight = 63.dp
 
 private data class NavItem(val icon: ImageVector, val labelRes: Int)
 private data class PlaylistTarget(
@@ -217,12 +217,6 @@ fun CeruLiteApp() {
                         .blur(80.dp),
                 )
             }
-            // 内容区底部预留悬浮迷你播放器高度，滚动到尾部时不会被挡住
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = MiniPlayerHeight),
-            ) {
             if (playlistTarget != null) {
                 val target = playlistTarget!!
                 PlaylistDetailScreen(
@@ -404,7 +398,6 @@ fun CeruLiteApp() {
                         onOpenPersonalization = { showPersonalization = true },
                     )
                 }
-            }
             }
             // 半透明迷你播放器悬浮在内容之上，可透出后面滚动的列表/卡片文字
             Box(

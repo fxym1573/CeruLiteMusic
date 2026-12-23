@@ -79,7 +79,10 @@ fun LocalSearchScreen(
                 }
             }
             else -> {
-                LazyColumn(modifier = Modifier.weight(1f)) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+                ) {
                     items(results, key = { it.id }) { song ->
                         SongRow(
                             song = song,

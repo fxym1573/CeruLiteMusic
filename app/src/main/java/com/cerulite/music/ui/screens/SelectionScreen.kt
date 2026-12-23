@@ -180,7 +180,7 @@ fun SelectionScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 12.dp),
+            contentPadding = PaddingValues(bottom = 12.dp + com.cerulite.music.ui.MiniPlayerHeight),
         ) {
             items(songs, key = { it.id }) { song ->
                 Row(

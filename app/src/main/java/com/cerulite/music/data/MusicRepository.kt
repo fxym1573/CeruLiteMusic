@@ -223,8 +223,8 @@ object MusicRepository {
                     "MusicRepository",
                     "扫描到《$title》路径=${filePath.ifBlank { "未知" }}",
                 )
-                val storedArtist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() }
-                val storedAlbum = cursor.getString(albumCol)?.takeIf { it.isNotBlank() }
+                val storedArtist = cursor.getString(artistCol).cleanTagValue()
+                val storedAlbum = cursor.getString(albumCol).cleanTagValue()
                 val storedDuration = cursor.getLong(durationCol).takeIf { it > 0L } ?: 0L
                 val songAlbumId = cursor.getLong(albumIdCol)
                 val coverUrl = if (songAlbumId > 0L) {
@@ -288,10 +288,24 @@ object MusicRepository {
         AppLogger.verbose(context, "MusicRepository", "$reason，当前 ${songs.size} 首")
     }
 
+    private fun isApeFile(song: Song): Boolean =
+        song.filePath.substringAfterLast('.').equals("ape", ignoreCase = true)
+
     private fun needsMetadataEnrichment(song: Song): Boolean =
-        song.artist.isBlank() || song.artist == UNKNOWN_ARTIST ||
-            song.album.isBlank() || song.album == UNKNOWN_ALBUM ||
-            song.durationMs <= 0L
+        isApeFile(song) ||
+            song.artist.cleanTagValue() == null ||
+            song.album.cleanTagValue() == null ||
+            song.durationMs <= 0L ||
+            isFilenameStyleTitle(song)
+
+    private fun isFilenameStyleTitle(song: Song): Boolean {
+        val title = song.title.trim()
+        if (title.isBlank()) return true
+        val fileBase = song.fileName.ifBlank { title }.substringBeforeLast('.')
+        if (title.equals(fileBase, ignoreCase = true)) return true
+        // MediaStore 对 APE 等格式常直接把带方括号的文件名当成标题
+        return title.startsWith('[') || title.startsWith('【')
+    }
 
     private fun enrichMetadata(
         context: Context,
@@ -302,13 +316,34 @@ object MusicRepository {
         var enrichedCount = 0
         current.forEachIndexed { index, song ->
             if (!needsMetadataEnrichment(song)) return@forEachIndexed
-            val meta = readAudioMetadata(context, Uri.parse(song.uri))
+            val meta = readAudioMetadata(context, Uri.parse(song.uri), song.filePath)
+            val fromName = parseTitleArtist(fileNameBase(song))
+            val apeFile = isApeFile(song)
+            val titleFromTag = meta.title.cleanTagValue()
+            val titleFromName = fromName.first.takeIf { it.isNotBlank() }
+            val resolvedTitle = titleFromTag
+                ?: titleFromName.takeIf { apeFile || isFilenameStyleTitle(song) }
+                ?: song.title.cleanTagValue()
+                ?: "未知歌曲"
             val enriched = song.copy(
-                title = meta.title.ifBlank { song.title }.ifBlank { "未知歌曲" },
-                artist = song.artist.takeUnless { it.isBlank() || it == UNKNOWN_ARTIST }
-                    ?: meta.artist.ifBlank { UNKNOWN_ARTIST },
-                album = song.album.takeUnless { it.isBlank() || it == UNKNOWN_ALBUM }
-                    ?: meta.album.ifBlank { UNKNOWN_ALBUM },
+                title = resolvedTitle,
+                artist = if (apeFile) {
+                    meta.artist.cleanTagValue()
+                        ?: fromName.second.takeIf { it.isNotBlank() }
+                        ?: UNKNOWN_ARTIST
+                } else {
+                    song.artist.cleanTagValue()
+                        ?: meta.artist.cleanTagValue()
+                        ?: fromName.second.takeIf { it.isNotBlank() }
+                        ?: UNKNOWN_ARTIST
+                },
+                album = if (apeFile) {
+                    meta.album.cleanTagValue() ?: UNKNOWN_ALBUM
+                } else {
+                    song.album.cleanTagValue()
+                        ?: meta.album.cleanTagValue()
+                        ?: UNKNOWN_ALBUM
+                },
                 durationMs = song.durationMs.takeIf { it > 0L } ?: meta.durationMs,
             )
             if (enriched != song) {
@@ -333,9 +368,9 @@ object MusicRepository {
         val durationMs: Long = 0L,
     )
 
-    private fun readAudioMetadata(context: Context, uri: Uri): AudioMetadata {
+    private fun readAudioMetadata(context: Context, uri: Uri, filePath: String = ""): AudioMetadata {
         val retriever = MediaMetadataRetriever()
-        return try {
+        val meta = try {
             retriever.setDataSource(context, uri)
             AudioMetadata(
                 title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim(),
@@ -349,23 +384,92 @@ object MusicRepository {
         } finally {
             runCatching { retriever.release() }
         }
+        // Android 的 MediaMetadataRetriever 通常无法解析 APE 标签，且 MediaStore 可能留下乱码标题，
+        // 对 .ape 文件直接以文件尾部的 APEv2 tag 为唯一元数据来源
+        if (filePath.substringAfterLast('.').equals("ape", ignoreCase = true)) {
+            val file = File(filePath)
+            if (file.isFile) {
+                val ape = ApeTagReader.read(file)
+                return AudioMetadata(
+                    title = ape.title?.cleanTagValue().orEmpty(),
+                    artist = ape.artist?.cleanTagValue().orEmpty(),
+                    album = ape.album?.cleanTagValue().orEmpty(),
+                    durationMs = meta.durationMs,
+                )
+            }
+        }
+        return meta
+    }
+
+    private fun String?.cleanTagValue(): String? {
+        val value = this?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        if (value.equals("<unknown>", ignoreCase = true) ||
+            value.equals("unknown", ignoreCase = true) ||
+            value.equals("unknown artist", ignoreCase = true) ||
+            value.equals("unknown album", ignoreCase = true) ||
+            value.equals("未知", ignoreCase = true) ||
+            value == UNKNOWN_ARTIST || value == UNKNOWN_ALBUM
+        ) return null
+        return value
+    }
+
+    private fun fileNameBase(song: Song): String {
+        val name = song.fileName.ifBlank { song.title }.substringBeforeLast('.')
+        return name.ifBlank { song.title.substringBeforeLast('.') }
+    }
+
+    private val BRACKET_PREFIX = Regex("^[\\[\\【\\(（]([^\\[\\]\\【\\】\\(（\\)）]{1,40})[\\]\\】\\)）]\\s*")
+    private val TRACK_PREFIX = Regex("^\\d{1,3}[\\s._\\-]+")
+    private val QUALITY_SUFFIX = Regex(
+        "\\s*[\\[\\(（【][^\\]\\)）】]*(SQ|HQ|FLAC|APE|WAV|MP3|320K|128K|臻品|无损|Hi-Res|DSD|MQA|全景声|VIP)[^\\]\\)）】]*[\\]\\)）】]\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NON_ARTIST_BRACKET = listOf(
+        "SQ", "HQ", "FLAC", "APE", "WAV", "MP3", "320K", "128K", "HI-RES", "DSD", "MQA",
+        "无损", "高清", "超清", "臻品", "全景声", "VIP", "LIVE", "MV", "EXPLICIT",
+    )
+
+    private fun isNonArtistBracket(value: String): Boolean {
+        if (value.all { it.isDigit() }) return true
+        val upper = value.uppercase(Locale.ROOT)
+        return NON_ARTIST_BRACKET.any { upper.contains(it) }
     }
 
     private fun parseTitleArtist(raw: String): Pair<String, String> {
-        val separators = listOf(" - ", " – ", " — ")
-        for (sep in separators) {
-            val parts = raw.split(sep, limit = 2)
+        var text = raw.trim().replace(QUALITY_SUFFIX, "").trim()
+        if (text.isBlank()) return "" to ""
+        text = text.replace(TRACK_PREFIX, "").trim()
+
+        var bracketArtist: String? = null
+        BRACKET_PREFIX.find(text)?.let { match ->
+            val candidate = match.groupValues[1].trim()
+            text = text.substringAfter(match.value).trim()
+            if (!isNonArtistBracket(candidate)) bracketArtist = candidate
+        }
+
+        for (sep in listOf(" - ", " – ", " — ")) {
+            val parts = text.split(sep, limit = 2)
             if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
-                return parts[1].trim() to parts[0].trim()
+                return parts[1].trim() to (bracketArtist ?: parts[0].trim())
             }
         }
-        val dash = raw.indexOf('-')
-        if (dash > 0 && dash < raw.length - 1) {
-            val left = raw.substring(0, dash).trim()
-            val right = raw.substring(dash + 1).trim()
-            if (left.isNotBlank() && right.isNotBlank()) return right to left
+        val dash = text.indexOf('-')
+        if (dash > 0 && dash < text.length - 1) {
+            val left = text.substring(0, dash).trim()
+            val right = text.substring(dash + 1).trim()
+            if (left.isNotBlank() && right.isNotBlank()) return right to (bracketArtist ?: left)
         }
-        return raw.trim() to ""
+
+        // [梁静茹]梁静茹 会呼吸的痛：去掉方括号后，剩余标题仍以歌手名开头，需去掉重复前缀
+        bracketArtist?.let { artist ->
+            if (text.startsWith(artist, ignoreCase = true)) {
+                val rest = text.substring(artist.length).trimStart('-', '–', '—', '_', ' ', '　')
+                if (rest.isNotBlank()) return rest to artist
+            }
+            if (text.isNotBlank()) return text to artist
+        }
+        return text to ""
     }
 
     private fun mergeLocalSongs(existing: List<Song>, incoming: List<Song>): List<Song> {

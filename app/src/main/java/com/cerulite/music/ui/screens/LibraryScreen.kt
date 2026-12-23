@@ -250,7 +250,10 @@ fun LibraryScreen(
                 )
             }
         } else {
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = com.cerulite.music.ui.MiniPlayerHeight),
+            ) {
                 if (selectedCategory == 0) {
                     items(categorySongs, key = { it.id }) { song ->
                         LocalSongRow(
@@ -398,6 +401,12 @@ fun LibraryScreen(
 
 private data class SongGroup(val key: String, val songs: List<Song>)
 
+// 文件夹分组仅展示内部相对路径，隐藏 /storage/emulated/0 这段公共前缀（含 0）
+private fun displayFolderPath(path: String): String {
+    val match = Regex("^/storage/emulated/\\d+").find(path)
+    return if (match != null) path.substring(match.range.last + 1) else path.removePrefix("/sdcard")
+}
+
 private fun groupSongs(songs: List<Song>, keyOf: (Song) -> String): List<SongGroup> {
     val grouped = LinkedHashMap<String, MutableList<Song>>()
     songs.forEach { song ->
@@ -450,7 +459,7 @@ private fun LocalGroupRow(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = group.key,
+                        text = if (category == 3) displayFolderPath(group.key) else group.key,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
