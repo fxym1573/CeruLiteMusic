@@ -188,6 +188,16 @@ fun MiniPlayer(
     var isFavorite by remember(song?.id) {
         mutableStateOf(song?.let { store.contains(PlaylistStore.FAVORITES_ID, it.id) } ?: false)
     }
+    // 迷你播放器同样优先显示本地内嵌封面，与播放界面共用缓存
+    var embeddedCover by remember { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(song?.id, song?.filePath) {
+        val current = song
+        embeddedCover = if (current != null && current.sourceType == SongSource.LOCAL) {
+            withContext(Dispatchers.IO) { MusicRepository.coverBytes(context, current) }
+        } else {
+            null
+        }
+    }
 
     val palette = AppTheme.palette
     Surface(
@@ -210,7 +220,7 @@ fun MiniPlayer(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CoverImage(uri = song?.coverUrl, size = 44, radius = 10)
+                CoverImage(uri = embeddedCover ?: song?.coverUrl, size = 44, radius = 10)
                 Text(
                     text = song?.title ?: stringResource(R.string.app_name),
                     fontSize = 15.sp,

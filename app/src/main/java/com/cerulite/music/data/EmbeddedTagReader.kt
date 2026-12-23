@@ -198,15 +198,15 @@ object EmbeddedTagReader {
             if (id.trim('\u0000').isEmpty()) break
 
             val frameSize = if (version == 2) {
-                (data[offset + 3].toInt() and 0xFF) shl 16 or
-                    (data[offset + 4].toInt() and 0xFF) shl 8 or
+                ((data[offset + 3].toInt() and 0xFF) shl 16) or
+                    ((data[offset + 4].toInt() and 0xFF) shl 8) or
                     (data[offset + 5].toInt() and 0xFF)
             } else if (version == 4) {
                 syncSafeInt(data[offset + 4], data[offset + 5], data[offset + 6], data[offset + 7])
             } else {
-                (data[offset + 4].toInt() and 0xFF) shl 24 or
-                    (data[offset + 5].toInt() and 0xFF) shl 16 or
-                    (data[offset + 6].toInt() and 0xFF) shl 8 or
+                ((data[offset + 4].toInt() and 0xFF) shl 24) or
+                    ((data[offset + 5].toInt() and 0xFF) shl 16) or
+                    ((data[offset + 6].toInt() and 0xFF) shl 8) or
                     (data[offset + 7].toInt() and 0xFF)
             }
             if (frameSize <= 0 || offset + headerSize + frameSize > data.size) break
@@ -255,8 +255,8 @@ object EmbeddedTagReader {
             if (!readFully(input, header)) break
             val last = header[0].toInt() and 0x80 != 0
             val type = header[0].toInt() and 0x7F
-            val length = (header[1].toLong() and 0xFF) shl 16 or
-                (header[2].toLong() and 0xFF) shl 8 or
+            val length = ((header[1].toLong() and 0xFF) shl 16) or
+                ((header[2].toLong() and 0xFF) shl 8) or
                 (header[3].toLong() and 0xFF)
             if (length <= 0 || length > MAX_FLAC_BLOCK_SIZE) break
 
@@ -389,8 +389,8 @@ object EmbeddedTagReader {
         }
 
     private fun syncSafeInt(b1: Byte, b2: Byte, b3: Byte, b4: Byte): Int =
-        (b1.toInt() and 0x7F) shl 21 or
-            (b2.toInt() and 0x7F) shl 14 or
-            (b3.toInt() and 0x7F) shl 7 or
+        ((b1.toInt() and 0x7F) shl 21) or
+            ((b2.toInt() and 0x7F) shl 14) or
+            ((b3.toInt() and 0x7F) shl 7) or
             (b4.toInt() and 0x7F)
 }

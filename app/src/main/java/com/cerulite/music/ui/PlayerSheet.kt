@@ -168,6 +168,7 @@ fun PlayerSheet(onClose: () -> Unit, initiallyShowQueue: Boolean = false) {
         if (current != null && current.sourceType == SongSource.LOCAL) {
             val tags = withContext(Dispatchers.IO) { EmbeddedTagReader.read(context, current) }
             embeddedCover = tags.cover
+            MusicRepository.rememberCover(current, tags.cover)
             embeddedLyrics = tags.lyrics
             sideCarLyrics = if (tags.lyrics.isNullOrBlank()) {
                 withContext(Dispatchers.IO) { MusicRepository.sideCarLyrics(context, current) }

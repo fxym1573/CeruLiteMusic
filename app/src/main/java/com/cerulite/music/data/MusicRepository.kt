@@ -511,8 +511,26 @@ object MusicRepository {
         return "uri:" + song.uri.lowercase(Locale.ROOT) + "|id:" + song.id
     }
 
-    fun coverBytes(context: Context, song: Song): ByteArray? =
-        EmbeddedTagReader.read(context, song).cover
+    // 内嵌封面缓存：播放界面与迷你播放器共用，避免反复读取大封面文件
+    private val coverCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, ByteArray?>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray?>?) = size > 24
+        },
+    )
+
+    fun coverBytes(context: Context, song: Song): ByteArray? {
+        val key = localFileIdentity(song)
+        synchronized(coverCache) {
+            if (coverCache.containsKey(key)) return coverCache[key]
+        }
+        val bytes = EmbeddedTagReader.read(context, song).cover
+        rememberCover(song, bytes)
+        return bytes
+    }
+
+    fun rememberCover(song: Song, bytes: ByteArray?) {
+        synchronized(coverCache) { coverCache[localFileIdentity(song)] = bytes }
+    }
 
     fun lyrics(context: Context, song: Song): String? =
         EmbeddedTagReader.read(context, song).lyrics?.takeIf { it.isNotBlank() }
