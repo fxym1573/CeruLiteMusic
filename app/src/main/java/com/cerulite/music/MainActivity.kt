@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.core.content.ContextCompat
 import com.cerulite.music.data.AppStyleStore
+import com.cerulite.music.data.BackupManager
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.PrivateTemplateSource
 import com.cerulite.music.player.PlaybackService
@@ -42,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PrivateTemplateSource.initialize(applicationContext)
+        BackupManager.repairStringSetPrefs(applicationContext)
         AppLogger.verbose(this, "MainActivity", "应用启动")
         // 尽早发起播放服务异步连接，避免用户进入歌单点播放时控制器尚未就绪。
         PlayerRepository.connect(applicationContext)

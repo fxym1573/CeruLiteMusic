@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,7 +153,7 @@ fun PlaybackCacheSettingsScreen(
             item {
                 SettingsGroup("存储目录配置", "设置歌曲缓存与下载文件在磁盘上的存放位置") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(
+                        CapsuleTextButton(
                             onClick = {
                                 PlayerSettings.resetPlaybackCacheDir(context)
                                 cacheDirLabel = com.cerulite.music.util.displayStoragePath(PlaybackCache.directory(context).absolutePath)
@@ -195,7 +196,7 @@ fun PlaybackCacheSettingsScreen(
                             ) {
                                 Text("选择目录", fontSize = 13.sp)
                             }
-                            TextButton(
+                            CapsuleTextButton(
                                 onClick = { openDirectory(context, PlaybackCache.directory(context)) },
                                 modifier = Modifier.weight(1f),
                             ) {
@@ -339,7 +340,7 @@ fun PlaybackCacheSettingsScreen(
                         }) {
                             Text("保存策略", fontSize = 13.sp)
                         }
-                        TextButton(onClick = {
+                        CapsuleTextButton(onClick = {
                             scope.launch {
                                 val freed = withContext(Dispatchers.IO) { PlaybackCache.enforceLimit(context) }
                                 version++
@@ -365,7 +366,7 @@ fun PlaybackCacheSettingsScreen(
             title = { Text("确认清除缓存吗", color = SettingsTextPrimary) },
             text = { Text("这可能会导致歌曲加载缓慢，你确定要清除所有缓存吗？", color = SettingsTextSecondary) },
             confirmButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     showClearConfirm = false
                     scope.launch {
                         clearing = true
@@ -379,7 +380,7 @@ fun PlaybackCacheSettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
+                CapsuleTextButton(onClick = { showClearConfirm = false }) {
                     Text("我再想想", color = SettingsTextSecondary)
                 }
             },

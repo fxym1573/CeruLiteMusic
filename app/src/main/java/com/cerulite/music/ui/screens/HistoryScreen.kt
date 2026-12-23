@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -64,7 +65,7 @@ fun HistoryScreen(
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(
+            CapsuleTextButton(
                 onClick = { showClearConfirm = true },
                 enabled = entries.isNotEmpty(),
             ) {
@@ -126,7 +127,7 @@ fun HistoryScreen(
             title = { Text(stringResource(R.string.history_clear)) },
             text = { Text(stringResource(R.string.history_clear_confirm)) },
             confirmButton = {
-                TextButton(
+                CapsuleTextButton(
                     onClick = {
                         PlaybackHistoryStore.clear(context)
                         showClearConfirm = false
@@ -136,7 +137,7 @@ fun HistoryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
+                CapsuleTextButton(onClick = { showClearConfirm = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

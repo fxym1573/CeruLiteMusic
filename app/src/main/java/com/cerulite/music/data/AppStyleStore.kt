@@ -47,6 +47,11 @@ object AppStyleStore {
         _style.value = style
     }
 
+    /** 备份恢复后同步当前进程中的界面风格。 */
+    fun refresh(context: Context) {
+        _style.value = AppStyle.fromKey(prefs(context).getString(KEY_STYLE, null))
+    }
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 }

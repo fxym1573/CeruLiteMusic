@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Search
 import com.cerulite.music.ui.theme.AppIcons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -383,7 +384,7 @@ fun LibraryScreen(
             title = { Text("需要完整存储权限") },
             text = { Text("请在设置中授予应用\"所有文件访问\"权限。") },
             confirmButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     showStoragePermissionDialog = false
                     val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                         data = Uri.parse("package:${context.packageName}")
@@ -394,7 +395,7 @@ fun LibraryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showStoragePermissionDialog = false }) {
+                CapsuleTextButton(onClick = { showStoragePermissionDialog = false }) {
                     Text("取消", color = Brand)
                 }
             },

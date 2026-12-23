@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.HelpOutline
@@ -92,7 +91,6 @@ fun ProfileScreen(
 
     val settings = listOf(
         ProfileSetting(Icons.Filled.Tune, R.string.profile_source, R.string.profile_source_hint, settingColors[0].first, settingColors[0].second),
-        ProfileSetting(Icons.Filled.CloudSync, R.string.profile_cloud, R.string.profile_cloud_hint, settingColors[1].first, settingColors[1].second),
         ProfileSetting(Icons.Filled.Storage, R.string.profile_backup, R.string.profile_backup_hint, settingColors[2].first, settingColors[2].second),
         ProfileSetting(Icons.Filled.Settings, R.string.profile_settings, R.string.profile_settings_hint, settingColors[3].first, settingColors[3].second),
     )
@@ -215,8 +213,8 @@ fun ProfileScreen(
                         onClick = {
                             when (index) {
                                 0 -> onOpenSourceConfig()
-                                2 -> onOpenBackup()
-                                3 -> onOpenMoreSettings()
+                                1 -> onOpenBackup()
+                                2 -> onOpenMoreSettings()
                             }
                         },
                     )

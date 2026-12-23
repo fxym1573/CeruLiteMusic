@@ -29,7 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -554,14 +554,14 @@ fun CeruLiteApp() {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     downloadMismatchContinuation?.complete(true)
                     downloadMismatchContinuation = null
                     pendingDownloadMismatch = null
                 }) { Text("继续下载") }
             },
             dismissButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     downloadMismatchContinuation?.complete(false)
                     downloadMismatchContinuation = null
                     pendingDownloadMismatch = null

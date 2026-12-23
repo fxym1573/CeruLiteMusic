@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.data.SongSort
 import com.cerulite.music.data.SongSortMode
+import com.cerulite.music.ui.theme.AppIcons
+import com.cerulite.music.ui.theme.Brand
 
 private fun modeIcon(mode: SongSortMode): ImageVector = when (mode) {
     SongSortMode.DEFAULT -> Icons.Filled.FormatListBulleted
@@ -60,12 +62,16 @@ fun SortMenu(
     var showSheet by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
 
-    Text(
-        text = "排序",
-        color = colors.onSurfaceVariant,
-        fontSize = 13.sp,
-        modifier = modifier.clickable { showSheet = true },
-    )
+    IconButton(
+        onClick = { showSheet = true },
+        modifier = modifier,
+    ) {
+        Icon(
+            AppIcons.Sort,
+            contentDescription = "排序方式",
+            tint = Brand,
+        )
+    }
 
     if (showSheet) {
         ModalBottomSheet(
@@ -80,9 +86,9 @@ fun SortMenu(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Filled.FormatListBulleted,
+                    AppIcons.Sort,
                     contentDescription = null,
-                    tint = colors.onSurface,
+                    tint = Brand,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(10.dp))

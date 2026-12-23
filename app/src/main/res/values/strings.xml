@@ -164,10 +164,8 @@
     <string name="history_empty_hint">播放过的歌曲会出现在这里</string>
     <string name="profile_source">音源配置</string>
     <string name="profile_source_hint">导入音源配置</string>
-    <string name="profile_cloud">云端同步</string>
-    <string name="profile_cloud_hint">同步状态与开关</string>
     <string name="profile_backup">备份管理</string>
-    <string name="profile_backup_hint">手动与自动备份</string>
+    <string name="profile_backup_hint">手动与WebDAV备份</string>
     <string name="backup_title">备份管理</string>
     <string name="backup_auto_off">自动备份未开启</string>
     <string name="backup_auto_on">自动备份已开启</string>

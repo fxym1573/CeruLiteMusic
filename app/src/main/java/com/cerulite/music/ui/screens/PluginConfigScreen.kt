@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -166,7 +167,7 @@ fun PluginConfigScreen(
                 Text("音乐源与音质", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
                 Spacer(Modifier.weight(1f))
                 Box {
-                    TextButton(onClick = { scopeExpanded = true }) {
+                    CapsuleTextButton(onClick = { scopeExpanded = true }) {
                         Text(scope, fontSize = 13.sp, color = colors.onSurfaceVariant)
                         Icon(
                             Icons.Filled.ArrowDropDown,

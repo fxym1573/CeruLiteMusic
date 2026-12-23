@@ -74,6 +74,16 @@ class PlaylistStore(context: Context) :
         }
     }
 
+    fun findPlaylists(name: String, origin: String): List<Long> =
+        readableDatabase.rawQuery(
+            "SELECT id FROM playlists WHERE name = ? AND origin = ? ORDER BY id ASC",
+            arrayOf(name, origin),
+        ).use { cursor ->
+            val result = mutableListOf<Long>()
+            while (cursor.moveToNext()) result += cursor.getLong(0)
+            result
+        }
+
     fun create(name: String, origin: String = ""): Long {
         val values = android.content.ContentValues().apply {
             put("name", name)

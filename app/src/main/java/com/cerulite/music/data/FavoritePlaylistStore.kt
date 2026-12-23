@@ -27,4 +27,10 @@ object FavoritePlaylistStore {
         set(context, id, favorite)
         return favorite
     }
+
+    fun setAll(context: Context, ids: Set<Long>) {
+        prefs(context).edit().putStringSet(KEY_IDS, ids.map(Long::toString).toSet()).apply()
+    }
+
+    fun clear(context: Context) = setAll(context, emptySet())
 }

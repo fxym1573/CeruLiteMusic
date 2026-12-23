@@ -7,9 +7,16 @@ object ScanFoldersRepository {
     private const val PREFS_NAME = "scan_folders"
     private const val KEY_FOLDERS = "folders"
 
-    fun load(context: Context): Set<String> =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getStringSet(KEY_FOLDERS, emptySet()) ?: emptySet()
+    fun load(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return runCatching {
+            prefs.getStringSet(KEY_FOLDERS, emptySet()) ?: emptySet()
+        }.getOrElse {
+            // 兼容旧版误写成普通字符串的扫描目录数据
+            prefs.edit().remove(KEY_FOLDERS).apply()
+            emptySet()
+        }
+    }
 
     fun save(context: Context, folders: Set<String>) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

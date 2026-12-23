@@ -17,7 +17,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -69,7 +68,7 @@ fun PlayerLyricSettingsSheet(onDismiss: () -> Unit) {
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     PlayerSettings.setPlayerLyricSize(context, PlayerSettings.DEFAULT_PLAYER_LYRIC_SIZE)
                     PlayerSettings.setPlayerTranslationSize(context, PlayerSettings.DEFAULT_PLAYER_TRANSLATION_SIZE)
                     PlayerSettings.setPlayerLyricDelay(context, PlayerSettings.DEFAULT_PLAYER_LYRIC_DELAY)

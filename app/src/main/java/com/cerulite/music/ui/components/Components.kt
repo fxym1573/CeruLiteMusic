@@ -177,7 +177,7 @@ fun SectionTitle(
             modifier = Modifier.weight(1f),
         )
         if (action != null) {
-            TextButton(onClick = onActionClick) {
+            CapsuleTextButton(onClick = onActionClick) {
                 Text(text = action, color = Brand, fontSize = 13.sp)
             }
         }
@@ -456,7 +456,7 @@ fun SongActionsDialog(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showQualityInfo = false }) { Text(stringResource(R.string.close)) }
+                CapsuleTextButton(onClick = { showQualityInfo = false }) { Text(stringResource(R.string.close)) }
             },
         )
         return
@@ -663,7 +663,7 @@ fun SongActionsDialog(
             text = {
                 Column {
                     playlists.forEach { playlist ->
-                        TextButton(
+                        CapsuleTextButton(
                             onClick = {
                                 store.add(playlist.id, song.id)
                                 showPicker = false
@@ -680,7 +680,7 @@ fun SongActionsDialog(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showPicker = false }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = { CapsuleTextButton(onClick = { showPicker = false }) { Text(stringResource(R.string.cancel)) } },
         )
         return
     }
@@ -1056,4 +1056,27 @@ private fun SourceCandidateRow(
         }
         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
+}
+
+/** 统一带胶囊背景的文字按钮，用于弹窗取消/确定/删除等操作。 */
+@Composable
+fun CapsuleTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(50),
+    colors: ButtonColors = ButtonDefaults.textButtonColors(),
+    content: @Composable RowScope.() -> Unit,
+) {
+    androidx.compose.material3.TextButton(
+        onClick = onClick,
+        modifier = modifier.background(
+            color = if (enabled) Color(0xFFF2F4F7) else Color(0xFFECEEF1),
+            shape = shape,
+        ),
+        enabled = enabled,
+        shape = shape,
+        colors = colors,
+        content = content,
+    )
 }

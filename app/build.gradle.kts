@@ -126,6 +126,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("io.coil-kt:coil-svg:2.6.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("net.jthink:jaudiotagger:2.2.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("com.github.skydoves.compose.hotswan:preview:2.3.0")

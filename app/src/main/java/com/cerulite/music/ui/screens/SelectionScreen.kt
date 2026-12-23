@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -281,12 +282,12 @@ fun SelectionScreen(
             title = { Text("删除所选歌曲") },
             text = { Text("确定要删除选中的 ${selectedIds.size} 首歌曲吗？此操作不可恢复。") },
             confirmButton = {
-                TextButton(onClick = { deleteFiles() }) {
+                CapsuleTextButton(onClick = { deleteFiles() }) {
                     Text("删除", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
+                CapsuleTextButton(onClick = { showDeleteConfirm = false }) {
                     Text("取消", color = Brand)
                 }
             },

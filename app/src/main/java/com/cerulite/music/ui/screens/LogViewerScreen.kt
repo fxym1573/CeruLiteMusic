@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,7 +86,7 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = {
+                    CapsuleTextButton(onClick = {
                         AppLogger.clearLog(context)
                         text = ""
                         size = 0L
@@ -93,13 +94,13 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
                     }) {
                         Text("清理", color = MaterialTheme.colorScheme.error)
                     }
-                    TextButton(onClick = {
+                    CapsuleTextButton(onClick = {
                         copyToClipboard(context, text)
                         Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
                     }) {
                         Text("复制", color = Brand)
                     }
-                    TextButton(onClick = onDismiss) {
+                    CapsuleTextButton(onClick = onDismiss) {
                         Text("关闭", color = Brand)
                     }
                 }

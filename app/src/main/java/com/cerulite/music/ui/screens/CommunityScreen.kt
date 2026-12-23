@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -375,10 +376,10 @@ private fun CommunityCreateDialog(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                TextButton(onClick = { showSongPicker = true }) { Text("添加歌曲") }
+                CapsuleTextButton(onClick = { showSongPicker = true }) { Text("添加歌曲") }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = onDismiss) { Text("取消") }
+                    CapsuleTextButton(onClick = onDismiss) { Text("取消") }
                     Button(onClick = { onPublish(text, attachedSong) }, enabled = text.isNotBlank()) { Text("发布") }
                 }
             }
@@ -407,7 +408,7 @@ private fun CommunityCreateDialog(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSongPicker = false }) { Text("关闭") } },
+            confirmButton = { CapsuleTextButton(onClick = { showSongPicker = false }) { Text("关闭") } },
         )
     }
 }

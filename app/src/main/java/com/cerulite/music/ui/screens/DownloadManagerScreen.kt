@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -212,7 +213,7 @@ fun DownloadManagerScreen(onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     if (deleteFileToo && task.uri.isNotBlank()) {
                         deleteDownloadedFile(context, task.uri)
                     }
@@ -222,7 +223,7 @@ fun DownloadManagerScreen(onBack: () -> Unit) {
                 }) { Text("删除", color = colors.error) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                CapsuleTextButton(onClick = { pendingDelete = null }) { Text("取消") }
             },
         )
     }

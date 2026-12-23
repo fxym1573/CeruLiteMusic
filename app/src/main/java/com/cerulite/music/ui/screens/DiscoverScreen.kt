@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -418,11 +419,11 @@ private fun NoSourceConfigDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onImport) {
+                    CapsuleTextButton(onClick = onImport) {
                         Text("前去导入", color = accent, fontSize = 15.sp)
                     }
                     Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = onDismiss) {
+                    CapsuleTextButton(onClick = onDismiss) {
                         Text("取消", color = accent, fontSize = 15.sp)
                     }
                 }

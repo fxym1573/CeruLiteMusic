@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -968,7 +969,7 @@ private fun LyricPreviewDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭", color = colors.onSurfaceVariant) }
+            CapsuleTextButton(onClick = onDismiss) { Text("关闭", color = colors.onSurfaceVariant) }
         },
     )
 }

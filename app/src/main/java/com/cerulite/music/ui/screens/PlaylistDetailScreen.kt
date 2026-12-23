@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -535,7 +536,7 @@ fun PlaylistDetailScreen(
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                         items(localPlaylists) { target ->
-                            TextButton(
+                            CapsuleTextButton(
                                 onClick = {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
@@ -568,7 +569,7 @@ fun PlaylistDetailScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { showAddAllDialog = false }) { Text("取消") }
+                CapsuleTextButton(onClick = { showAddAllDialog = false }) { Text("取消") }
             },
         )
     }
@@ -601,7 +602,7 @@ fun PlaylistDetailScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) {
                             detail = loadDetail()
@@ -612,7 +613,7 @@ fun PlaylistDetailScreen(
                 }) { Text("重新加载", color = Color(0xFF03DE6D)) }
             },
             dismissButton = {
-                TextButton(onClick = { showNoCoverDialog = false }) { Text("取消") }
+                CapsuleTextButton(onClick = { showNoCoverDialog = false }) { Text("取消") }
             },
         )
     }
@@ -645,7 +646,7 @@ fun PlaylistDetailScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     if (duplicateSongs.isNotEmpty()) {
                         hiddenDuplicateIds = hiddenDuplicateIds + duplicateSongs.map { it.id }.toSet()
                         Toast.makeText(context, "已隐藏 ${duplicateSongs.size} 首重复歌曲", Toast.LENGTH_SHORT).show()
@@ -654,7 +655,7 @@ fun PlaylistDetailScreen(
                 }) { Text(if (duplicateSongs.isEmpty()) "知道了" else "移除重复项", color = Color(0xFF03DE6D)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDuplicateDialog = false }) { Text("取消") }
+                CapsuleTextButton(onClick = { showDuplicateDialog = false }) { Text("取消") }
             },
         )
     }

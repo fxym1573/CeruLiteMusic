@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -736,6 +737,7 @@ fun PlaylistsScreen(
     if (showCreate) {
         AlertDialog(
             onDismissRequest = { showCreate = false },
+            containerColor = Color.White,
             title = { Text(stringResource(R.string.new_playlist)) },
             text = {
                 OutlinedTextField(
@@ -746,7 +748,7 @@ fun PlaylistsScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                CapsuleTextButton(onClick = {
                     val name = newName.text.trim()
                     if (name.isNotEmpty()) {
                         store.create(name, PlaylistStore.ORIGIN_SELF)
@@ -756,7 +758,7 @@ fun PlaylistsScreen(
                     showCreate = false
                 }) { Text(stringResource(R.string.create), color = Brand) }
             },
-            dismissButton = { TextButton(onClick = { showCreate = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { CapsuleTextButton(onClick = { showCreate = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -1194,7 +1196,7 @@ fun PlaylistsScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                CapsuleTextButton(
                     onClick = { selected?.let { runPlatformImport(it) } },
                     enabled = !platformImporting && selected != null && platformOptions.isNotEmpty(),
                 ) {
@@ -1206,7 +1208,7 @@ fun PlaylistsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPlatformImport = false }) {
+                CapsuleTextButton(onClick = { showPlatformImport = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

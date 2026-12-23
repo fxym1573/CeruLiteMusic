@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -531,7 +532,7 @@ fun MoreSettingsScreen(
                         }
                     },
                     actions = {
-                        TextButton(onClick = { closeSearch() }) { Text("取消", color = Brand) }
+                        CapsuleTextButton(onClick = { closeSearch() }) { Text("取消", color = Brand) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 )
@@ -864,10 +865,10 @@ fun MoreSettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { PlayerSettings.setSearchMaxPages(context, draftPages); showSearchPagesDialog = false }) { Text("保存", color = dialogAccent) }
+                CapsuleTextButton(onClick = { PlayerSettings.setSearchMaxPages(context, draftPages); showSearchPagesDialog = false }) { Text("保存", color = dialogAccent) }
             },
             dismissButton = {
-                TextButton(onClick = { showSearchPagesDialog = false }) { Text("取消", color = dialogMuted) }
+                CapsuleTextButton(onClick = { showSearchPagesDialog = false }) { Text("取消", color = dialogMuted) }
             },
         )
     }
@@ -924,7 +925,7 @@ fun MoreSettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { colorPickerTarget = 0 }) { Text("关闭", color = dialogAccent) } },
+            confirmButton = { CapsuleTextButton(onClick = { colorPickerTarget = 0 }) { Text("关闭", color = dialogAccent) } },
         )
     }
 }

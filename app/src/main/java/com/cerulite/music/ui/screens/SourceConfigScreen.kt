@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
+import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
@@ -433,7 +434,7 @@ fun SourceConfigScreen(
                     fontSize = 12.sp,
                     color = colors.onSurfaceVariant,
                 )
-                TextButton(onClick = {}) {
+                CapsuleTextButton(onClick = {}) {
                     Text(stringResource(R.string.source_view_guide), color = Brand, fontSize = 12.sp)
                 }
             }

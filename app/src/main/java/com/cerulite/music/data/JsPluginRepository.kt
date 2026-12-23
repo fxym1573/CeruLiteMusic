@@ -2462,6 +2462,17 @@ object JsPluginRepository {
         loaded = true
     }
 
+    /** 备份恢复后重新读取插件元数据与源码文件，并清空相关缓存。 */
+    @Synchronized
+    fun reloadFromStorage(context: Context) {
+        loaded = false
+        searchCache.clear()
+        lyricCache.clear()
+        descriptorCache.clear()
+        ensureLoaded(context)
+        updated.postValue((updated.value ?: 0) + 1)
+    }
+
     // UI 重组会反复调用 pluginDescriptor；缓存避免每次都在主线程重读/重解析 2MB 插件源码。
     // key 含文件修改时间，插件更新覆盖后自动失效。
     private data class DescriptorCacheKey(val fileName: String, val lastModified: Long, val length: Long)

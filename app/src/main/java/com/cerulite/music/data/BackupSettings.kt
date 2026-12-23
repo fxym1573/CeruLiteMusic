@@ -19,6 +19,11 @@ object BackupSettings {
     private const val KEY_SCOPE_CUSTOM = "scope_custom"
     private const val KEY_SCOPE_PLATFORM = "scope_platform"
     private const val KEY_SCOPE_FAVORITES = "scope_favorites"
+    private const val KEY_SCOPE_SETTINGS = "scope_settings"
+    private const val KEY_SCOPE_SOURCES = "scope_sources"
+    private const val KEY_WEBDAV_URL = "webdav_url"
+    private const val KEY_WEBDAV_USERNAME = "webdav_username"
+    private const val KEY_WEBDAV_PASSWORD = "webdav_password"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -69,6 +74,35 @@ object BackupSettings {
 
     fun setScopeFavorites(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_SCOPE_FAVORITES, enabled).apply()
+        notifyUpdated()
+    }
+
+    fun scopeSettings(context: Context): Boolean = prefs(context).getBoolean(KEY_SCOPE_SETTINGS, true)
+
+    fun setScopeSettings(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCOPE_SETTINGS, enabled).apply()
+        notifyUpdated()
+    }
+
+    fun scopeSources(context: Context): Boolean = prefs(context).getBoolean(KEY_SCOPE_SOURCES, true)
+
+    fun setScopeSources(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCOPE_SOURCES, enabled).apply()
+        notifyUpdated()
+    }
+
+    fun webdavUrl(context: Context): String = prefs(context).getString(KEY_WEBDAV_URL, "").orEmpty()
+
+    fun webdavUsername(context: Context): String = prefs(context).getString(KEY_WEBDAV_USERNAME, "").orEmpty()
+
+    fun webdavPassword(context: Context): String = prefs(context).getString(KEY_WEBDAV_PASSWORD, "").orEmpty()
+
+    fun setWebdav(context: Context, url: String, username: String, password: String) {
+        prefs(context).edit()
+            .putString(KEY_WEBDAV_URL, url)
+            .putString(KEY_WEBDAV_USERNAME, username)
+            .putString(KEY_WEBDAV_PASSWORD, password)
+            .apply()
         notifyUpdated()
     }
 
