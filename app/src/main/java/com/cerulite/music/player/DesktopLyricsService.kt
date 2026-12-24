@@ -125,12 +125,10 @@ class DesktopLyricsService : Service() {
             return
         }
         PlayerRepository.connect(this)
-        createOverlay()
         PlayerRepository.state.observeForever(stateObserver)
         PlayerSettings.desktopLyricUnlocked.observeForever(unlockedObserver)
         handler.post(lyricTicker)
         updateOverlay()
-        if (!appInForeground) showChromeAndScheduleAutoHide()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -145,15 +143,7 @@ class DesktopLyricsService : Service() {
         loadJob?.cancel()
         scope.coroutineContext[Job]?.cancel()
         overlayView?.let { runCatching { windowManager.removeView(it) } }
-        overlayView = null
-        lyricView = null
-        playButton = null
-        lockButton = null
-        headerRow = null
-        controlsRow = null
-        settingsRow = null
-        colorRings.clear()
-        colorDots.clear()
+        clearOverlayRefs()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -188,16 +178,11 @@ class DesktopLyricsService : Service() {
         val header = FrameLayout(this).apply {
             setPadding(dp(12f), dp(6f), dp(6f), 0)
         }
-        val badge = TextView(this).apply {
-            text = "♪"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setPadding(dp(4f), dp(1f), dp(4f), dp(1f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(5f).toFloat()
-                setColor(Color.parseColor("#FF3B5C"))
-            }
+        // 直接使用 App 图标作为标题徽标，固定方形尺寸避免变形。
+        val badge = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f))
         }
         val title = TextView(this).apply {
             text = "桌面歌词"
@@ -211,7 +196,7 @@ class DesktopLyricsService : Service() {
             addView(badge)
             addView(title)
         }
-        val close = controlIcon(R.drawable.ic_desk_close, white, dp(28f), dp(4f)) {
+        val close = controlIcon(R.drawable.ic_desk_close, white, dp(4f)) {
             PlayerSettings.setDesktopLyricEnabled(this@DesktopLyricsService, false)
             stop(this@DesktopLyricsService)
             Toast.makeText(this@DesktopLyricsService, "已关闭桌面歌词", Toast.LENGTH_SHORT).show()
@@ -242,12 +227,13 @@ class DesktopLyricsService : Service() {
             isClickable = false
         }
 
+        // 五个按钮等宽均分整行，与样版锁/上一首/播放/下一首/设置均衡分布一致。
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(6f), 0, dp(6f), dp(8f))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), 0, dp(4f), dp(8f))
         }
-        val lock = controlIcon(R.drawable.ic_desk_lock, white, dp(34f), dp(6f)) {
+        val lock = controlIcon(R.drawable.ic_desk_lock, white, dp(6f)) {
             val unlocked = PlayerSettings.isDesktopLyricUnlocked(this@DesktopLyricsService)
             PlayerSettings.setDesktopLyricUnlocked(this@DesktopLyricsService, !unlocked)
             Toast.makeText(
@@ -256,19 +242,19 @@ class DesktopLyricsService : Service() {
                 Toast.LENGTH_SHORT,
             ).show()
         }
-        val prev = controlIcon(R.drawable.ic_desk_prev, white, dp(34f), dp(6f)) {
+        val prev = controlIcon(R.drawable.ic_desk_prev, white, dp(6f)) {
             PlayerRepository.previous()
             showChromeAndScheduleAutoHide()
         }
-        val play = controlIcon(R.drawable.ic_desk_pause, white, dp(34f), dp(6f)) {
+        val play = controlIcon(R.drawable.ic_desk_pause, white, dp(6f)) {
             PlayerRepository.togglePlay()
             showChromeAndScheduleAutoHide()
         }
-        val next = controlIcon(R.drawable.ic_desk_next, white, dp(34f), dp(6f)) {
+        val next = controlIcon(R.drawable.ic_desk_next, white, dp(6f)) {
             PlayerRepository.next()
             showChromeAndScheduleAutoHide()
         }
-        val settings = controlIcon(R.drawable.ic_desk_settings, white, dp(34f), dp(6f)) {
+        val settings = controlIcon(R.drawable.ic_desk_settings, white, dp(6f)) {
             settingsExpanded = !settingsExpanded
             if (settingsExpanded) {
                 // 设置行展开期间保持卡片常驻，避免自动收起导致无法调色/调字号。
@@ -299,7 +285,7 @@ class DesktopLyricsService : Service() {
             val slot = FrameLayout(this)
             slot.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             val ring = View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(38f), dp(38f), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.CENTER)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.WHITE)
@@ -307,7 +293,7 @@ class DesktopLyricsService : Service() {
                 visibility = View.GONE
             }
             val dot = View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(32f), dp(32f), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(preset ?: currentBrandArgb(this@DesktopLyricsService))
@@ -327,7 +313,7 @@ class DesktopLyricsService : Service() {
         }
         val sizeUp = TextView(this).apply {
             text = "A+"
-            textSize = 22f
+            textSize = 17f
             setTextColor(white)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
@@ -338,7 +324,7 @@ class DesktopLyricsService : Service() {
         }
         val sizeDown = TextView(this).apply {
             text = "A−"
-            textSize = 22f
+            textSize = 17f
             setTextColor(white)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
@@ -364,7 +350,7 @@ class DesktopLyricsService : Service() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            visibility = if (appInForeground || !isPlaying()) View.GONE else View.VISIBLE
+            visibility = View.VISIBLE
             setOnTouchListener { v, event -> handleOverlayTouch(v, event) }
             addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(
@@ -372,7 +358,7 @@ class DesktopLyricsService : Service() {
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
             )
             addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(settingsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56f)))
+            addView(settingsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50f)))
         }
         val initialWidth = resources.displayMetrics.widthPixels - dp(16f)
         card.measure(
@@ -383,7 +369,7 @@ class DesktopLyricsService : Service() {
         baseCardHeight = cardHeight
         measuredHeaderH = header.measuredHeight
         measuredControlsH = controls.measuredHeight
-        measuredSettingsH = dp(56f)
+        measuredSettingsH = dp(50f)
 
         headerRow = header
         lyricView = lyricsText
@@ -427,7 +413,6 @@ class DesktopLyricsService : Service() {
     private fun controlIcon(
         iconRes: Int,
         tint: Int,
-        size: Int,
         padding: Int,
         onClick: () -> Unit,
     ): ImageView = ImageView(this).apply {
@@ -435,14 +420,14 @@ class DesktopLyricsService : Service() {
         imageTintList = ColorStateList.valueOf(tint)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         setPadding(padding, padding, padding, padding)
-        layoutParams = LinearLayout.LayoutParams(size, size)
+        layoutParams = LinearLayout.LayoutParams(0, dp(40f), 1f)
         setOnClickListener { onClick() }
     }
 
     /** 解锁态下拖动移动卡片位置或点击歌词重新展开卡片；锁定态直接穿透触摸。 */
     private fun handleOverlayTouch(view: View, event: MotionEvent): Boolean {
         val unlocked = PlayerSettings.isDesktopLyricUnlocked(this)
-        if (!unlocked || appInForeground || !isPlaying()) return false
+        if (!unlocked || !shouldShowOverlay()) return false
         val params = layoutParams ?: return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -562,7 +547,7 @@ class DesktopLyricsService : Service() {
     }
 
     private fun showChrome() {
-        if (!PlayerSettings.isDesktopLyricUnlocked(this) || appInForeground || !isPlaying()) return
+        if (!PlayerSettings.isDesktopLyricUnlocked(this) || !shouldShowOverlay()) return
         chromeVisible = true
         lastStyleKey = ""
         overlayView?.let { applyStyle(it) }
@@ -570,7 +555,7 @@ class DesktopLyricsService : Service() {
 
     /** 解锁状态下展开卡片与控制栏，并在数秒后自动收起为无卡片纯歌词。 */
     private fun showChromeAndScheduleAutoHide() {
-        if (!PlayerSettings.isDesktopLyricUnlocked(this) || appInForeground || !isPlaying() || settingsExpanded) return
+        if (!PlayerSettings.isDesktopLyricUnlocked(this) || !shouldShowOverlay() || settingsExpanded) return
         showChrome()
         handler.removeCallbacks(hideChromeRunnable)
         handler.postDelayed(hideChromeRunnable, AUTO_HIDE_DELAY_MS)
@@ -619,25 +604,60 @@ class DesktopLyricsService : Service() {
 
     private fun isPlaying(): Boolean = PlayerRepository.state.value?.isPlaying == true
 
-    /** App 在前台或没有歌曲正在播放时隐藏悬浮窗；暂停时不显示，恢复播放后重新显示。 */
+    /** App 退到后台且有歌曲正在播放时才显示桌面歌词。 */
+    private fun shouldShowOverlay(): Boolean = !appInForeground && isPlaying()
+
+    private fun clearOverlayRefs() {
+        overlayView = null
+        lyricView = null
+        playButton = null
+        lockButton = null
+        headerRow = null
+        controlsRow = null
+        settingsRow = null
+        layoutParams = null
+        touchableUnlocked = null
+        colorRings.clear()
+        colorDots.clear()
+        lastStyleKey = ""
+        lastRenderKey = ""
+        lastPlaying = null
+    }
+
+    /**
+     * 只在需要显示时把悬浮窗添加到 WindowManager，隐藏时直接移除。
+     * 避免 Android 16 / 部分 OEM 上「先添加 GONE 窗口、后续仅改 visibility」导致窗口不恢复显示的问题。
+     */
     private fun syncVisibility() {
-        val view = overlayView ?: return
-        val show = !appInForeground && isPlaying()
-        val target = if (show) View.VISIBLE else View.GONE
-        val changed = view.visibility != target
-        if (changed) view.visibility = target
-        if (!show) {
+        val show = shouldShowOverlay()
+        val view = overlayView
+        if (show) {
+            if (view == null) {
+                createOverlay()
+                showChromeAndScheduleAutoHide()
+            } else if (view.visibility != View.VISIBLE) {
+                view.visibility = View.VISIBLE
+                layoutParams?.let { runCatching { windowManager.updateViewLayout(view, it) } }
+                lastStyleKey = ""
+                applyStyle(view)
+                showChromeAndScheduleAutoHide()
+            }
+        } else {
             handler.removeCallbacks(hideChromeRunnable)
-        } else if (changed && !settingsExpanded) {
-            showChromeAndScheduleAutoHide()
+            settingsExpanded = false
+            chromeVisible = false
+            if (view != null) {
+                runCatching { windowManager.removeView(view) }
+                clearOverlayRefs()
+            }
         }
     }
 
     private fun updateOverlay() {
+        syncVisibility()
+        if (!shouldShowOverlay()) return
         val view = overlayView ?: return
         val lyricText = lyricView ?: return
-        syncVisibility()
-        if (appInForeground || !isPlaying()) return
         val song = PlayerRepository.state.value?.mediaId?.toLongOrNull()?.let(SongRegistry::find)
         if (song == null) {
             lastRenderKey = ""
@@ -695,7 +715,7 @@ class DesktopLyricsService : Service() {
     }
 
     private fun render(view: TextView, song: Song) {
-        if (appInForeground) return
+        if (!shouldShowOverlay()) return
         val playing = PlayerRepository.state.value?.isPlaying == true
         if (lastPlaying != playing) {
             lastPlaying = playing
