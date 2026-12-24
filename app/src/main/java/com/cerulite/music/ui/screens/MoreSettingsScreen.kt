@@ -76,6 +76,7 @@ import com.cerulite.music.ui.components.rememberDirectoryPickerController
 import com.cerulite.music.ui.theme.BorderMuted
 import com.cerulite.music.ui.theme.BorderSoft
 import com.cerulite.music.ui.theme.Brand
+import com.cerulite.music.ui.theme.currentBrandArgb
 import com.cerulite.music.ui.theme.Ink
 import com.cerulite.music.ui.theme.InkMuted
 import com.cerulite.music.ui.theme.InkSoft
@@ -155,12 +156,12 @@ fun MoreSettingsScreen(
     var bilibiliMultiP by remember { mutableStateOf(false) }
 
     var desktopLyric by remember { mutableStateOf(PlayerSettings.isDesktopLyricEnabled(context)) }
+    // 直接观察 LiveData：卡片上锁按钮修改状态后，设置页开关实时同步。
+    val desktopLyricUnlocked by PlayerSettings.desktopLyricUnlocked.observeAsState(PlayerSettings.isDesktopLyricUnlocked(context))
     var desktopLyricTranslate by remember { mutableStateOf(PlayerSettings.isDesktopLyricTranslate(context)) }
     var lyricSize by remember { mutableFloatStateOf(PlayerSettings.desktopLyricSize(context)) }
     var lyricMaxLines by remember { mutableFloatStateOf(PlayerSettings.desktopLyricMaxLines(context).toFloat()) }
     var lyricDelay by remember { mutableFloatStateOf(PlayerSettings.desktopLyricDelay(context)) }
-    var lyricTop by remember { mutableFloatStateOf(PlayerSettings.desktopLyricTop(context)) }
-    var lyricLeft by remember { mutableFloatStateOf(PlayerSettings.desktopLyricLeft(context)) }
     var lyricAlpha by remember { mutableFloatStateOf(PlayerSettings.desktopLyricAlpha(context)) }
     var lyricColor by remember { mutableStateOf(Color(PlayerSettings.desktopLyricColor(context))) }
     var lyricBgColor by remember { mutableStateOf(Color(PlayerSettings.desktopLyricBgColor(context))) }
@@ -174,6 +175,9 @@ fun MoreSettingsScreen(
     LifecycleEventEffect(event = Lifecycle.Event.ON_RESUME) {
         notificationPermission = hasNotificationPermission(context)
         ignoreBattery = isIgnoringBatteryOptimizations(context)
+        // 卡片上的快捷调色/字号按钮会写入同一份设置，回到设置页时同步刷新。
+        lyricSize = PlayerSettings.desktopLyricSize(context)
+        lyricColor = Color(PlayerSettings.desktopLyricColor(context))
     }
 
     var themeMode by remember { mutableIntStateOf(0) }
@@ -209,9 +213,9 @@ fun MoreSettingsScreen(
 
     val groups = listOf(
         SettingGroupInfo("下载设置", 8, Icons.Filled.Download, Color(0xFFE8F6EE), Color(0xFF12A868)),
-        SettingGroupInfo("播放与缓存", 15, Icons.Filled.PlayArrow, Color(0xFFEAF1FE), Color(0xFF3B7DD8)),
+        SettingGroupInfo("播放与缓存", 14, Icons.Filled.PlayArrow, Color(0xFFEAF1FE), Color(0xFF3B7DD8)),
         SettingGroupInfo("搜索设置", 2, Icons.Filled.Search, Color(0xFFF1ECFB), Color(0xFF8B5CF6)),
-        SettingGroupInfo("桌面歌词", 10, Icons.Filled.Lyrics, Color(0xFFFFF2E6), Color(0xFFE8951A)),
+        SettingGroupInfo("桌面歌词", 9, Icons.Filled.Lyrics, Color(0xFFFFF2E6), Color(0xFFE8951A)),
         SettingGroupInfo("后台播放保护", 3, Icons.Filled.Shield, Color(0xFFFDECEC), Color(0xFFE5484D)),
         SettingGroupInfo("主题与外观", 1, Icons.Filled.Palette, Color(0xFFE6F7F7), Color(0xFF0EA5A4)),
         SettingGroupInfo("调试日志", 3, Icons.Filled.BugReport, Color(0xFFEFF1F3), Color(0xFF64748B)),
@@ -258,12 +262,11 @@ fun MoreSettingsScreen(
         SettingSearchEntry(2, "搜索设置", "哔哩哔哩搜索显示多P结果", "每个分P作为独立歌曲显示", if (bilibiliMultiP) "开" else "关"),
         SettingSearchEntry(2, "搜索设置", "各线路最多加载页数", "统一搜索分页上限", "$searchMaxPages 页"),
         SettingSearchEntry(3, "桌面歌词", "启用桌面歌词", "在其它应用或桌面显示歌词", if (desktopLyric) "开" else "关"),
+        SettingSearchEntry(3, "桌面歌词", "桌面歌词解锁", "", if (desktopLyricUnlocked) "开" else "关"),
         SettingSearchEntry(3, "桌面歌词", "歌词字号", "桌面歌词字体大小", "${lyricSize.toInt()}px"),
         SettingSearchEntry(3, "桌面歌词", "桌面歌词显示翻译", "是否显示翻译歌词", if (desktopLyricTranslate) "开" else "关"),
         SettingSearchEntry(3, "桌面歌词", "桌面歌词最多显示行数", "歌词显示行数上限", "${lyricMaxLines.toInt()}行"),
         SettingSearchEntry(3, "桌面歌词", "歌词延迟校准", "提前或延后歌词时间", "%.2fs".format(lyricDelay)),
-        SettingSearchEntry(3, "桌面歌词", "上下距离", "歌词垂直位置", "${lyricTop.toInt()}px"),
-        SettingSearchEntry(3, "桌面歌词", "左右距离", "歌词水平位置", "${lyricLeft.toInt()}px"),
         SettingSearchEntry(3, "桌面歌词", "背景透明度", "歌词背景透明度", "${lyricAlpha.toInt()}%"),
         SettingSearchEntry(3, "桌面歌词", "文字颜色", "歌词文字颜色", colorHex(lyricColor)),
         SettingSearchEntry(3, "桌面歌词", "背景颜色", "歌词背景颜色", colorHex(lyricBgColor)),
@@ -367,7 +370,6 @@ fun MoreSettingsScreen(
                             Toast.makeText(context, context.getString(R.string.cache_cleared_cover, formatCacheSize(freed)), Toast.LENGTH_SHORT).show()
                         }
                     }
-                    PlaybackNote("默认播放音质", "按平台汇总已启用音源支持的音质，修改后对后续播放解析生效。")
                 }
                 2 -> {
                     SwitchSetting("哔哩哔哩搜索显示多P结果", "多P是指一个视频中包含P1、P2等多个分集。开启后每个分P会作为独立歌曲显示，可增加搜索时间和结果数量；关闭后每个视频只显示第一P。", bilibiliMultiP) { bilibiliMultiP = it }
@@ -389,23 +391,20 @@ fun MoreSettingsScreen(
                             if (enabled) DesktopLyricsService.start(context) else DesktopLyricsService.stop(context)
                         }
                     }
-                    SliderSetting("歌词字号", lyricSize, 12f..60f, { "${it.toInt()}px" }) {
-                        lyricSize = it; PlayerSettings.setDesktopLyricSize(context, it)
+                    SwitchSetting("桌面歌词解锁", "", desktopLyricUnlocked) {
+                        PlayerSettings.setDesktopLyricUnlocked(context, it)
                     }
                     SwitchSetting("桌面歌词显示翻译", "是否显示翻译歌词（如果有翻译）", desktopLyricTranslate) {
                         desktopLyricTranslate = it; PlayerSettings.setDesktopLyricTranslate(context, it)
+                    }
+                    SliderSetting("歌词字号", lyricSize, PlayerSettings.desktopLyricSizeRange, { "${it.toInt()}px" }) {
+                        lyricSize = it; PlayerSettings.setDesktopLyricSize(context, it)
                     }
                     SliderSetting("桌面歌词最多显示行数", lyricMaxLines, 1f..20f, { "${it.toInt()}行" }) {
                         lyricMaxLines = it; PlayerSettings.setDesktopLyricMaxLines(context, it)
                     }
                     SliderSetting("歌词延迟校准", lyricDelay, -2f..2f, { if (it >= 0) "提前 ${"%.2f".format(it)}s" else "延后 ${"%.2f".format(-it)}s" }) {
                         lyricDelay = it; PlayerSettings.setDesktopLyricDelay(context, it)
-                    }
-                    SliderSetting("上下距离", lyricTop, 0f..300f, { "${it.toInt()}px" }) {
-                        lyricTop = it; PlayerSettings.setDesktopLyricTop(context, it)
-                    }
-                    SliderSetting("左右距离", lyricLeft, 0f..300f, { "${it.toInt()}px" }) {
-                        lyricLeft = it; PlayerSettings.setDesktopLyricLeft(context, it)
                     }
                     SliderSetting("背景透明度", lyricAlpha, 0f..100f, { "${it.toInt()}%" }) {
                         lyricAlpha = it; PlayerSettings.setDesktopLyricAlpha(context, it)
@@ -891,11 +890,11 @@ fun MoreSettingsScreen(
     }
 
     if (colorPickerTarget != 0) {
-        val presets = listOf(
-            Color(0xFF02B02C), Color(0xFFFFFFFF), Color(0xFF111111),
-            Color(0xFFFF5252), Color(0xFF3F7FE0), Color(0xFFFFC107),
-            Color(0xFF9B59B6), Color(0xFF00BCD4),
-        )
+        val presets: List<Color?> = if (colorPickerTarget == 1) {
+            PlayerSettings.DESKTOP_LYRIC_TEXT_COLOR_PRESETS.map { it?.let(::Color) }
+        } else {
+            PlayerSettings.DESKTOP_LYRIC_TEXT_COLOR_PRESETS.mapNotNull { it?.let(::Color) }
+        }
         AlertDialog(
             onDismissRequest = { colorPickerTarget = 0 },
             containerColor = Color.White,
@@ -906,9 +905,14 @@ fun MoreSettingsScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable {
                                 if (colorPickerTarget == 1) {
-                                    lyricColor = color
-                                    PlayerSettings.setDesktopLyricColor(context, color.toArgb())
-                                } else {
+                                    if (color == null) {
+                                        PlayerSettings.resetDesktopLyricColor(context)
+                                        lyricColor = Color(currentBrandArgb(context))
+                                    } else {
+                                        lyricColor = color
+                                        PlayerSettings.setDesktopLyricColor(context, color.toArgb())
+                                    }
+                                } else if (color != null) {
                                     lyricBgColor = color
                                     PlayerSettings.setDesktopLyricBgColor(context, color.toArgb())
                                 }
@@ -917,10 +921,10 @@ fun MoreSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
-                                modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(color).border(1.dp, dialogDivider, RoundedCornerShape(8.dp)),
+                                modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(color ?: Brand).border(1.dp, dialogDivider, RoundedCornerShape(8.dp)),
                             )
                             Spacer(Modifier.width(12.dp))
-                            Text(colorHex(color), fontSize = 14.sp, color = dialogInk)
+                            Text(if (color == null) "跟随主题色" else colorHex(color), fontSize = 14.sp, color = dialogInk)
                         }
                     }
                 }
@@ -1091,15 +1095,6 @@ private fun PlaybackCleanRow(title: String, size: String, onClick: () -> Unit) {
             Text(size, fontSize = 13.sp, color = InkMuted)
         }
         Text("清理", fontSize = 13.sp, color = Brand)
-    }
-}
-
-@Composable
-private fun PlaybackNote(title: String, note: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        Spacer(Modifier.height(6.dp))
-        Text(note, fontSize = 13.sp, color = InkMuted)
     }
 }
 

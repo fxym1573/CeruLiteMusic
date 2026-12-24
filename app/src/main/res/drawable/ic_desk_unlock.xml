@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 打开挂锁轮廓（已锁定，点击解锁） -->
+    <path
+        android:pathData="M8.3,10.2V7.2a3.7,3.7 0 0,1 7.4,0V5.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M6.4,10.2h11.2a1.4,1.4 0 0,1 1.4,1.4v7.8a1.4,1.4 0 0,1 -1.4,1.4H6.4a1.4,1.4 0 0,1 -1.4,-1.4v-7.8a1.4,1.4 0 0,1 1.4,-1.4Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12,13.6a1.35,1.35 0 1,0 0,2.7a1.35,1.35 0 1,0 0,-2.7ZM11.25,16.1h1.5l0.35,2.2h-2.2Z"
+        android:fillColor="#FFFFFF" />
+</vector>

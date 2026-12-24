@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -16,7 +17,9 @@ import androidx.core.content.ContextCompat
 import com.cerulite.music.data.AppStyleStore
 import com.cerulite.music.data.BackupManager
 import com.cerulite.music.data.MusicRepository
+import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.PrivateTemplateSource
+import com.cerulite.music.player.DesktopLyricsService
 import com.cerulite.music.player.PlaybackService
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.CeruLiteApp
@@ -47,6 +50,11 @@ class MainActivity : AppCompatActivity() {
         AppLogger.verbose(this, "MainActivity", "应用启动")
         // 尽早发起播放服务异步连接，避免用户进入歌单点播放时控制器尚未就绪。
         PlayerRepository.connect(applicationContext)
+        // 已开启桌面歌词时随应用启动立即拉起悬浮窗，无需等用户进入「更多设置」页才启动。
+        DesktopLyricsService.setAppForeground(true)
+        if (PlayerSettings.isDesktopLyricEnabled(applicationContext) && Settings.canDrawOverlays(this)) {
+            DesktopLyricsService.start(this)
+        }
         val serviceRunning = PlaybackService.isRunning
         val showSplash = !splashShownInProcess && !serviceRunning && savedInstanceState == null
         splashShownInProcess = true
@@ -70,6 +78,12 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         PlayerRepository.connect(this)
+        DesktopLyricsService.setAppForeground(true)
+    }
+
+    override fun onStop() {
+        DesktopLyricsService.setAppForeground(false)
+        super.onStop()
     }
 
     override fun onDestroy() {

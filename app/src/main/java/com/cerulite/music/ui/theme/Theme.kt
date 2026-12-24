@@ -1,6 +1,7 @@
 package com.cerulite.music.ui.theme
 
 import android.app.Activity
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -22,9 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.cerulite.music.data.AppStyle
+import com.cerulite.music.data.AppStyleStore
 
 /** 品牌主色：清爽天蓝色，在浅色与深色背景上都保持辨识度（默认风格） */
 private val OriginalBrand = Color(0xFF0EA5E9)
+private val VibrantBrand = Color(0xFFE58A9A)
+private val GlassBrand = Color(0xFFB8A6FF)
 private val OriginalBrandDark = Color(0xFF0284C7)
 private val OriginalBrandLight = Color(0xFF7DD3FC)
 private val OriginalBrandDeep = Color(0xFF0369A1)
@@ -342,8 +346,8 @@ private fun vibrantPalette(): AppStylePalette {
         rootGradient = listOf(Color(0xFFF1F9F5), Color(0xFFFCFDFC), Color(0xFFFCFDFC)),
         showAmbientGlow = false,
         bannerGradient = listOf(Color(0xFFA8D8C8), Color(0xFFB8D4F2), Color(0xFFF3C6D8)),
-        accentGradient = listOf(Color(0xFFE58A9A), Color(0xFFD9A0C4)),
-        accent = Color(0xFFE58A9A),
+        accentGradient = listOf(VibrantBrand, Color(0xFFD9A0C4)),
+        accent = VibrantBrand,
         accentDark = Color(0xFFD47587),
         accentLight = Color(0xFFF2B5C0),
         accentDeep = Color(0xFF8C4A5B),
@@ -406,7 +410,7 @@ private fun vibrantPalette(): AppStylePalette {
 
 private fun glassPalette(): AppStylePalette {
     val scheme = GlassColors
-    val lavender = Color(0xFFB8A6FF)
+    val lavender = GlassBrand
     val lavenderSoft = Color(0xFFC4B5FD)
     return AppStylePalette(
         style = AppStyle.GLASS,
@@ -493,6 +497,13 @@ object AppTheme {
 
 /** 以下语义色保持旧名称，改为随当前风格动态解析，默认风格数值完全不变。 */
 val Brand: Color @Composable get() = AppTheme.palette.accent
+
+/** 非 Compose 场景（如桌面歌词悬浮窗服务）读取当前主题主色 ARGB。 */
+fun currentBrandArgb(context: Context): Int = when (AppStyleStore.get(context)) {
+    AppStyle.ORIGINAL -> OriginalBrand.toArgb()
+    AppStyle.VIBRANT -> VibrantBrand.toArgb()
+    AppStyle.GLASS -> GlassBrand.toArgb()
+}
 val BrandDark: Color @Composable get() = AppTheme.palette.accentDark
 val BrandLight: Color @Composable get() = AppTheme.palette.accentLight
 val BrandDeep: Color @Composable get() = AppTheme.palette.accentDeep

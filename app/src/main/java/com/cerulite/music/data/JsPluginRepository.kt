@@ -1988,6 +1988,25 @@ object JsPluginRepository {
         else -> null
     }
 
+    /** 从歌曲 resourceRef 提取 QQ 音乐数字 songid 与字母 songmid。 */
+    private fun songOwnQqIds(song: Song): Pair<String?, String?> {
+        val ref = V3ResourceRef.fromJson(song.resourceRef, song.providerId)
+        val data = runCatching { JSONObject(ref.data) }.getOrDefault(JSONObject())
+        val songId = listOf(
+            data.optString("songId"),
+            data.optString("songid"),
+            data.optString("id"),
+            ref.id,
+        ).firstOrNull { it.toLongOrNull()?.let { v -> v > 0L } == true }
+        val songMid = listOf(
+            data.optString("songmid"),
+            data.optString("songMid"),
+            data.optString("mid"),
+            ref.id,
+        ).firstOrNull { value -> value.isNotBlank() && value.any { it.isLetter() } }
+        return songId to songMid
+    }
+
     /** 从歌曲 resourceRef 提取网易云数字 id（rid），用于直取官方 YRC 逐字原文。 */
     private fun songOwnNeteaseRid(song: Song): String {
         val ref = V3ResourceRef.fromJson(song.resourceRef, song.providerId)
@@ -2026,6 +2045,26 @@ object JsPluginRepository {
                     reference,
                     durationMs,
                 )
+            }
+            // QQ 音乐优先官方 QRC 逐字：数字 songid 或 songmid 直取，缺失时搜索校验。
+            if (wordLines.isEmpty()) {
+                val isQq = song.providerId.equals("tx", ignoreCase = true) ||
+                    song.providerId.equals("qq", ignoreCase = true)
+                if (isQq) {
+                    val (qqSongId, qqSongMid) = songOwnQqIds(song)
+                    wordLines = QqQrcClient.fetchLinesByRid(
+                        context.applicationContext,
+                        qqSongId,
+                        qqSongMid,
+                        reference,
+                        durationMs,
+                    )
+                    if (wordLines.isEmpty()) {
+                        wordLines = QqQrcClient.searchWordLyrics(
+                            context.applicationContext, song.title, song.artist, reference, durationMs,
+                        )
+                    }
+                }
             }
             // 优先用歌曲自带 rid 直连：MusicFree 酷我歌曲的 resourceRef.id 就是 MUSICRID 去前缀，
             // V3 酷我歌曲也来自同一 rid 体系。按歌名+歌手搜索常因版本差异搜错（DJ/小品/伴奏），

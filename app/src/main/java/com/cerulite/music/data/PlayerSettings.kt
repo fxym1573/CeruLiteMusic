@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import androidx.lifecycle.MutableLiveData
+import com.cerulite.music.ui.theme.currentBrandArgb
 import java.io.File
 
 object PlayerSettings {
@@ -21,12 +22,13 @@ object PlayerSettings {
     private const val KEY_FFMPEG_ENABLED = "ffmpeg_enabled"
     private const val KEY_SEARCH_MAX_PAGES = "search_max_pages"
     private const val KEY_DESKTOP_LYRIC_ENABLED = "desktop_lyric_enabled"
+    private const val KEY_DESKTOP_LYRIC_UNLOCKED = "desktop_lyric_unlocked"
+    private const val KEY_DESKTOP_LYRIC_OFFSET_X = "desktop_lyric_offset_x"
+    private const val KEY_DESKTOP_LYRIC_OFFSET_Y = "desktop_lyric_offset_y"
     private const val KEY_DESKTOP_LYRIC_TRANSLATE = "desktop_lyric_translate"
     private const val KEY_DESKTOP_LYRIC_SIZE = "desktop_lyric_size"
     private const val KEY_DESKTOP_LYRIC_MAX_LINES = "desktop_lyric_max_lines"
     private const val KEY_DESKTOP_LYRIC_DELAY = "desktop_lyric_delay"
-    private const val KEY_DESKTOP_LYRIC_TOP = "desktop_lyric_top"
-    private const val KEY_DESKTOP_LYRIC_LEFT = "desktop_lyric_left"
     private const val KEY_DESKTOP_LYRIC_ALPHA = "desktop_lyric_alpha"
     private const val KEY_DESKTOP_LYRIC_COLOR = "desktop_lyric_color"
     private const val KEY_DESKTOP_LYRIC_BG_COLOR = "desktop_lyric_bg_color"
@@ -54,13 +56,10 @@ object PlayerSettings {
     const val DEFAULT_PLAYBACK_CACHE_LIMIT_BYTES = 3L * 1024L * 1024L * 1024L
     const val DEFAULT_SEARCH_MAX_PAGES = 3
     const val DEFAULT_DESKTOP_LYRIC_SIZE = 19f
-    const val DEFAULT_DESKTOP_LYRIC_MAX_LINES = 6f
-    const val DEFAULT_DESKTOP_LYRIC_DELAY = 0.65f
-    const val DEFAULT_DESKTOP_LYRIC_TOP = 140f
-    const val DEFAULT_DESKTOP_LYRIC_LEFT = 0f
-    const val DEFAULT_DESKTOP_LYRIC_ALPHA = 100f
-    const val DEFAULT_DESKTOP_LYRIC_COLOR = 0xFF02B02C.toInt()
-    const val DEFAULT_DESKTOP_LYRIC_BG_COLOR = 0xFFFFFFFF.toInt()
+    const val DEFAULT_DESKTOP_LYRIC_MAX_LINES = 1f
+    const val DEFAULT_DESKTOP_LYRIC_DELAY = 0f
+    const val DEFAULT_DESKTOP_LYRIC_ALPHA = 40f
+    const val DEFAULT_DESKTOP_LYRIC_BG_COLOR = 0xFF000000.toInt()
     const val DEFAULT_FADE_DURATION_MS = 800
     const val MIN_FADE_DURATION_MS = 200
     const val MAX_FADE_DURATION_MS = 5_000
@@ -68,9 +67,23 @@ object PlayerSettings {
     const val DEFAULT_PLAYER_TRANSLATION_SIZE = 15f
     const val DEFAULT_PLAYER_LYRIC_DELAY = 0f
 
+    /** 文字颜色预设；null 表示跟随主题色。前 5 项同时用于桌面歌词卡片的快捷调色行。 */
+    val DESKTOP_LYRIC_TEXT_COLOR_PRESETS: List<Int?> = listOf(
+        null,
+        0xFF02B02C.toInt(),
+        0xFFFFFFFF.toInt(),
+        0xFF111111.toInt(),
+        0xFFFF5252.toInt(),
+        0xFF3F7FE0.toInt(),
+        0xFFFFC107.toInt(),
+        0xFF9B59B6.toInt(),
+        0xFF00BCD4.toInt(),
+    )
+
     val lyricMode = MutableLiveData(LYRIC_MODE_WORD)
     val searchMaxPages = MutableLiveData(DEFAULT_SEARCH_MAX_PAGES)
     val desktopLyricEnabled = MutableLiveData(false)
+    val desktopLyricUnlocked = MutableLiveData(true)
     val fadeEnabled = MutableLiveData(true)
     val gaplessEnabled = MutableLiveData(true)
     val playerLyricSize = MutableLiveData(DEFAULT_PLAYER_LYRIC_SIZE)
@@ -90,6 +103,7 @@ object PlayerSettings {
         searchMaxPages.value = prefs(context).getInt(KEY_SEARCH_MAX_PAGES, DEFAULT_SEARCH_MAX_PAGES)
             .coerceIn(1, 100)
         desktopLyricEnabled.value = prefs(context).getBoolean(KEY_DESKTOP_LYRIC_ENABLED, false)
+        desktopLyricUnlocked.value = prefs(context).getBoolean(KEY_DESKTOP_LYRIC_UNLOCKED, true)
         fadeEnabled.value = prefs(context).getBoolean(KEY_FADE_ENABLED, true)
         gaplessEnabled.value = prefs(context).getBoolean(KEY_GAPLESS_ENABLED, true)
         playerLyricSize.value = playerLyricSize(context)
@@ -308,6 +322,31 @@ object PlayerSettings {
         desktopLyricEnabled.value = enabled
     }
 
+    fun isDesktopLyricUnlocked(context: Context): Boolean {
+        ensureLoaded(context)
+        return desktopLyricUnlocked.value ?: true
+    }
+
+    fun setDesktopLyricUnlocked(context: Context, unlocked: Boolean) {
+        ensureLoaded(context)
+        prefs(context).edit().putBoolean(KEY_DESKTOP_LYRIC_UNLOCKED, unlocked).apply()
+        desktopLyricUnlocked.value = unlocked
+    }
+
+    /** 桌面歌词悬浮窗拖动位置（单位 dp，相对 Gravity.BOTTOM|CENTER_HORIZONTAL）。 */
+    fun desktopLyricOffsetX(context: Context): Float =
+        prefs(context).getFloat(KEY_DESKTOP_LYRIC_OFFSET_X, 0f)
+
+    fun desktopLyricOffsetY(context: Context): Float =
+        prefs(context).getFloat(KEY_DESKTOP_LYRIC_OFFSET_Y, 108f)
+
+    fun setDesktopLyricOffset(context: Context, offsetXDp: Float, offsetYDp: Float) {
+        prefs(context).edit()
+            .putFloat(KEY_DESKTOP_LYRIC_OFFSET_X, offsetXDp)
+            .putFloat(KEY_DESKTOP_LYRIC_OFFSET_Y, offsetYDp)
+            .apply()
+    }
+
     fun isDesktopLyricTranslate(context: Context): Boolean =
         prefs(context).getBoolean(KEY_DESKTOP_LYRIC_TRANSLATE, true)
 
@@ -319,7 +358,7 @@ object PlayerSettings {
         prefs(context).getFloat(KEY_DESKTOP_LYRIC_SIZE, DEFAULT_DESKTOP_LYRIC_SIZE)
 
     fun setDesktopLyricSize(context: Context, value: Float) {
-        prefs(context).edit().putFloat(KEY_DESKTOP_LYRIC_SIZE, value).apply()
+        prefs(context).edit().putFloat(KEY_DESKTOP_LYRIC_SIZE, value.coerceIn(desktopLyricSizeRange)).apply()
     }
 
     fun desktopLyricMaxLines(context: Context): Int =
@@ -336,20 +375,6 @@ object PlayerSettings {
         prefs(context).edit().putFloat(KEY_DESKTOP_LYRIC_DELAY, value).apply()
     }
 
-    fun desktopLyricTop(context: Context): Float =
-        prefs(context).getFloat(KEY_DESKTOP_LYRIC_TOP, DEFAULT_DESKTOP_LYRIC_TOP)
-
-    fun setDesktopLyricTop(context: Context, value: Float) {
-        prefs(context).edit().putFloat(KEY_DESKTOP_LYRIC_TOP, value).apply()
-    }
-
-    fun desktopLyricLeft(context: Context): Float =
-        prefs(context).getFloat(KEY_DESKTOP_LYRIC_LEFT, DEFAULT_DESKTOP_LYRIC_LEFT)
-
-    fun setDesktopLyricLeft(context: Context, value: Float) {
-        prefs(context).edit().putFloat(KEY_DESKTOP_LYRIC_LEFT, value).apply()
-    }
-
     fun desktopLyricAlpha(context: Context): Float =
         prefs(context).getFloat(KEY_DESKTOP_LYRIC_ALPHA, DEFAULT_DESKTOP_LYRIC_ALPHA)
 
@@ -357,11 +382,46 @@ object PlayerSettings {
         prefs(context).edit().putFloat(KEY_DESKTOP_LYRIC_ALPHA, value).apply()
     }
 
-    fun desktopLyricColor(context: Context): Int =
-        prefs(context).getInt(KEY_DESKTOP_LYRIC_COLOR, DEFAULT_DESKTOP_LYRIC_COLOR)
+    /** 未自定义文字颜色时跟随当前 App 主题色，切换主题后自动同步。 */
+    fun desktopLyricColor(context: Context): Int {
+        val p = prefs(context)
+        return if (p.contains(KEY_DESKTOP_LYRIC_COLOR)) {
+            p.getInt(KEY_DESKTOP_LYRIC_COLOR, currentBrandArgb(context))
+        } else {
+            currentBrandArgb(context)
+        }
+    }
 
     fun setDesktopLyricColor(context: Context, color: Int) {
         prefs(context).edit().putInt(KEY_DESKTOP_LYRIC_COLOR, color).apply()
+    }
+
+    /** 恢复「跟随主题色」。 */
+    fun resetDesktopLyricColor(context: Context) {
+        prefs(context).edit().remove(KEY_DESKTOP_LYRIC_COLOR).apply()
+    }
+
+    /** 当前文字颜色对应的预设下标；-1 表示自定义颜色。 */
+    fun desktopLyricColorPresetIndex(context: Context): Int {
+        val p = prefs(context)
+        if (!p.contains(KEY_DESKTOP_LYRIC_COLOR)) return 0
+        val current = p.getInt(KEY_DESKTOP_LYRIC_COLOR, currentBrandArgb(context))
+        return DESKTOP_LYRIC_TEXT_COLOR_PRESETS.indexOfFirst { it == current }
+    }
+
+    /** 应用文字颜色预设（含「跟随主题色」），与设置页颜色选择器共用数据源。 */
+    fun applyDesktopLyricColorPreset(context: Context, index: Int) {
+        if (index !in DESKTOP_LYRIC_TEXT_COLOR_PRESETS.indices) return
+        val preset = DESKTOP_LYRIC_TEXT_COLOR_PRESETS[index]
+        if (preset == null) resetDesktopLyricColor(context) else setDesktopLyricColor(context, preset)
+    }
+
+    /** 桌面歌词卡片上的 A+ / A- 与设置页字号滑块共用同一范围。 */
+    val desktopLyricSizeRange: ClosedFloatingPointRange<Float> = 4f..60f
+
+    fun adjustDesktopLyricSize(context: Context, delta: Float) {
+        val next = (desktopLyricSize(context) + delta).coerceIn(desktopLyricSizeRange)
+        setDesktopLyricSize(context, next)
     }
 
     fun desktopLyricBgColor(context: Context): Int =

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 六齿轮廓齿轮（与样版一致） -->
+    <path
+        android:pathData="M8.32,5.58 L9.45,2.02 L14.55,2.02 L15.68,5.58 L15.72,5.60 L19.37,4.80 L21.92,9.22 L19.40,11.97 L19.40,12.03 L21.92,14.78 L19.37,19.20 L15.72,18.40 L15.68,18.42 L14.55,21.98 L9.45,21.98 L8.32,18.42 L8.28,18.40 L4.63,19.20 L2.08,14.78 L4.60,12.03 L4.60,11.97 L2.08,9.22 L4.63,4.80 L8.28,5.60 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12,8.7a3.3,3.3 0 1,0 0,6.6a3.3,3.3 0 1,0 0,-6.6Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.7" />
+</vector>

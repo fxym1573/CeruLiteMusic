@@ -40,7 +40,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,7 +58,6 @@ import com.cerulite.music.data.SongRegistry
 import com.cerulite.music.data.plugin.v3.V3PluginUpdateRequest
 import com.cerulite.music.data.plugin.v3.V3RuntimeState
 import com.cerulite.music.data.plugin.v3.V3SandboxManager
-import com.cerulite.music.player.DesktopLyricsAnchor
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.components.DirectoryPickerChooser
 import com.cerulite.music.ui.components.FileAccess
@@ -100,7 +98,6 @@ fun CeruLiteApp() {
     var showPlaylistSquare by remember { mutableStateOf(false) }
     var playlistTarget by remember { mutableStateOf<PlaylistTarget?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
-    val localView = LocalView.current
     val palette = AppTheme.palette
     LaunchedEffect(Unit) { PlayerSettings.getLyricMode(appContext) }
     var searchPlatformId by remember { mutableStateOf<String?>(null) }
@@ -108,6 +105,13 @@ fun CeruLiteApp() {
     var showDownloadManager by remember { mutableStateOf(false) }
     var showRanking by remember { mutableStateOf(false) }
     var showMoreSettings by remember { mutableStateOf(false) }
+    val hostActivity = androidx.activity.compose.LocalActivity.current
+    LaunchedEffect(Unit) {
+        if (hostActivity?.intent?.getBooleanExtra("open_more_settings", false) == true) {
+            hostActivity.intent?.removeExtra("open_more_settings")
+            showMoreSettings = true
+        }
+    }
     var showPlaybackCacheSettings by remember { mutableStateOf(false) }
     var showPersonalization by remember { mutableStateOf(false) }
     val cacheDirPicker = rememberDirectoryPickerController()
@@ -413,12 +417,7 @@ fun CeruLiteApp() {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .onGloballyPositioned { coordinates ->
-                        val location = IntArray(2)
-                        localView.getLocationOnScreen(location)
-                        DesktopLyricsAnchor.topPx = location[1] + coordinates.positionInRoot().y.toInt()
-                    },
+                    .fillMaxWidth(),
             ) {
                 MiniPlayer(
                     onClick = { showPlayer = true },
