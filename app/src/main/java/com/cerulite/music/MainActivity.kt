@@ -25,6 +25,7 @@ import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.CeruLiteApp
 import com.cerulite.music.ui.screens.SplashScreen
 import com.cerulite.music.ui.theme.CeruLiteTheme
+import com.cerulite.music.update.ApkDownloader
 import com.cerulite.music.util.AppLogger
 
 class MainActivity : AppCompatActivity() {
@@ -47,6 +48,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         PrivateTemplateSource.initialize(applicationContext)
         BackupManager.repairStringSetPrefs(applicationContext)
+        // 在线更新安装完成后自动清理本次下载的 APK。
+        Thread { runCatching { ApkDownloader.cleanupAfterInstall(applicationContext) } }.start()
         AppLogger.verbose(this, "MainActivity", "应用启动")
         // 尽早发起播放服务异步连接，避免用户进入歌单点播放时控制器尚未就绪。
         PlayerRepository.connect(applicationContext)

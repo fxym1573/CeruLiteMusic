@@ -364,7 +364,7 @@ class DesktopLyricsService : Service() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            visibility = if (appInForeground) View.GONE else View.VISIBLE
+            visibility = if (appInForeground || !isPlaying()) View.GONE else View.VISIBLE
             setOnTouchListener { v, event -> handleOverlayTouch(v, event) }
             addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(
@@ -442,7 +442,7 @@ class DesktopLyricsService : Service() {
     /** 解锁态下拖动移动卡片位置或点击歌词重新展开卡片；锁定态直接穿透触摸。 */
     private fun handleOverlayTouch(view: View, event: MotionEvent): Boolean {
         val unlocked = PlayerSettings.isDesktopLyricUnlocked(this)
-        if (!unlocked || appInForeground) return false
+        if (!unlocked || appInForeground || !isPlaying()) return false
         val params = layoutParams ?: return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -562,7 +562,7 @@ class DesktopLyricsService : Service() {
     }
 
     private fun showChrome() {
-        if (!PlayerSettings.isDesktopLyricUnlocked(this) || appInForeground) return
+        if (!PlayerSettings.isDesktopLyricUnlocked(this) || appInForeground || !isPlaying()) return
         chromeVisible = true
         lastStyleKey = ""
         overlayView?.let { applyStyle(it) }
@@ -570,7 +570,7 @@ class DesktopLyricsService : Service() {
 
     /** 解锁状态下展开卡片与控制栏，并在数秒后自动收起为无卡片纯歌词。 */
     private fun showChromeAndScheduleAutoHide() {
-        if (!PlayerSettings.isDesktopLyricUnlocked(this) || appInForeground || settingsExpanded) return
+        if (!PlayerSettings.isDesktopLyricUnlocked(this) || appInForeground || !isPlaying() || settingsExpanded) return
         showChrome()
         handler.removeCallbacks(hideChromeRunnable)
         handler.postDelayed(hideChromeRunnable, AUTO_HIDE_DELAY_MS)
@@ -617,18 +617,27 @@ class DesktopLyricsService : Service() {
         }
     }
 
-    /** App 在前台时隐藏桌面歌词悬浮窗，退到后台/桌面后再显示。 */
+    private fun isPlaying(): Boolean = PlayerRepository.state.value?.isPlaying == true
+
+    /** App 在前台或没有歌曲正在播放时隐藏悬浮窗；暂停时不显示，恢复播放后重新显示。 */
     private fun syncVisibility() {
         val view = overlayView ?: return
-        val target = if (appInForeground) View.GONE else View.VISIBLE
-        if (view.visibility != target) view.visibility = target
+        val show = !appInForeground && isPlaying()
+        val target = if (show) View.VISIBLE else View.GONE
+        val changed = view.visibility != target
+        if (changed) view.visibility = target
+        if (!show) {
+            handler.removeCallbacks(hideChromeRunnable)
+        } else if (changed && !settingsExpanded) {
+            showChromeAndScheduleAutoHide()
+        }
     }
 
     private fun updateOverlay() {
         val view = overlayView ?: return
         val lyricText = lyricView ?: return
         syncVisibility()
-        if (appInForeground) return
+        if (appInForeground || !isPlaying()) return
         val song = PlayerRepository.state.value?.mediaId?.toLongOrNull()?.let(SongRegistry::find)
         if (song == null) {
             lastRenderKey = ""

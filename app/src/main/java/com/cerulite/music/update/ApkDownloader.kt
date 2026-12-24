@@ -1,5 +1,6 @@
 package com.cerulite.music.update
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -28,6 +29,9 @@ object ApkDownloader {
     private const val SUB_DIR = "CeruLiteMusic/Update"
     private const val APK_MIME = "application/vnd.android.package-archive"
     private const val USER_AGENT = "CeruLiteMusic/${com.cerulite.music.BuildConfig.VERSION_NAME}"
+    private const val PREFS_NAME = "update_cleanup"
+    private const val KEY_PENDING_URI = "pending_delete_uri"
+    private const val KEY_PENDING_VERSION = "pending_delete_version"
 
     data class Progress(val downloaded: Long, val total: Long, val percent: Int)
 
@@ -40,6 +44,8 @@ object ApkDownloader {
     ): Uri = withContext(Dispatchers.IO) {
         require(url.isNotBlank()) { "Empty download URL" }
         val name = fileName.ifBlank { "cerulite-update.apk" }
+        // 下载新包前先清理更新目录中的历史 APK，避免公共下载目录不断堆积旧安装包。
+        cleanupOldApks(context)
         val target = createTarget(context, name)
         var connection: HttpURLConnection? = null
         try {
@@ -140,4 +146,68 @@ object ApkDownloader {
             AppLogger.verbose(context.applicationContext, TAG, "failed to discard partial download: ${e.message}")
         }
     }
+
+    /** 清理更新目录中的全部历史 APK（MediaStore 与旧版公共目录）。 */
+    fun cleanupOldApks(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val selection = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.apk'"
+            val args = arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$SUB_DIR/")
+            runCatching {
+                context.contentResolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    selection,
+                    args,
+                    null,
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val uri = ContentUris.withAppendedId(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                            cursor.getLong(0),
+                        )
+                        runCatching { context.contentResolver.delete(uri, null, null) }
+                    }
+                }
+            }
+        }
+        legacyUpdateDir().listFiles()
+            ?.filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+            ?.forEach { runCatching { it.delete() } }
+    }
+
+    /** 删除指定已下载 APK（安装成功后调用）。 */
+    fun deleteApk(context: Context, uri: Uri) {
+        val deleted = runCatching { context.contentResolver.delete(uri, null, null) }.getOrDefault(0) > 0
+        if (!deleted) {
+            val name = uri.lastPathSegment ?: return
+            runCatching { File(legacyUpdateDir(), name).delete() }
+        }
+    }
+
+    /** 拉起系统安装器前记录待清理的 APK 与目标版本，安装成功后在下次启动时删除。 */
+    fun prepareInstallCleanup(context: Context, uri: Uri, targetVersion: String) {
+        prefs(context).edit()
+            .putString(KEY_PENDING_URI, uri.toString())
+            .putString(KEY_PENDING_VERSION, targetVersion)
+            .apply()
+    }
+
+    /** App 启动时检查：若已升级到目标版本，删除本次安装的 APK 并清除记录。 */
+    fun cleanupAfterInstall(context: Context) {
+        val p = prefs(context)
+        val uriString = p.getString(KEY_PENDING_URI, null) ?: return
+        val targetVersion = p.getString(KEY_PENDING_VERSION, null).orEmpty()
+        val target = targetVersion.trim().removePrefix("v").removePrefix("V")
+        val current = com.cerulite.music.BuildConfig.VERSION_NAME.trim().removePrefix("v").removePrefix("V")
+        if (target.isEmpty() || !target.first().isDigit() || UpdateChecker.isNewer(target, current)) return
+        runCatching { Uri.parse(uriString) }.getOrNull()?.let { deleteApk(context, it) }
+        p.edit().remove(KEY_PENDING_URI).remove(KEY_PENDING_VERSION).apply()
+        AppLogger.verbose(context.applicationContext, TAG, "cleaned installed apk for v$current")
+    }
+
+    private fun legacyUpdateDir(): File =
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), SUB_DIR)
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 }

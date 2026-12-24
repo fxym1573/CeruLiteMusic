@@ -97,7 +97,8 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
         }
     }
 
-    fun startInstall(uri: Uri) {
+    fun startInstall(uri: Uri, version: String) {
+        ApkDownloader.prepareInstallCleanup(context, uri, version)
         if (ApkInstaller.canInstallUnknownApps(context)) {
             launchInstall(context, uri)
             phase = Phase.Installing
@@ -168,7 +169,7 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
                     isCancelled = { cancelling },
                 )
                 downloadUri = uri
-                startInstall(uri)
+                startInstall(uri, r.version)
             } catch (e: CancellationException) {
                 phase = Phase.Found
             } catch (e: Exception) {
