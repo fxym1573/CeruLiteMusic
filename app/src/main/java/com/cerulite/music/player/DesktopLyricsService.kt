@@ -19,6 +19,7 @@ import android.provider.Settings
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -53,7 +54,7 @@ import kotlinx.coroutines.withContext
 class DesktopLyricsService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
-    private var overlayView: LinearLayout? = null
+    private var overlayView: FrameLayout? = null
     private var lyricView: TextView? = null
     private var playButton: ImageView? = null
     private var lockButton: ImageView? = null
@@ -69,6 +70,8 @@ class DesktopLyricsService : Service() {
     private var loadJob: Job? = null
     private var lastRenderKey: String = ""
     private var lastStyleKey: String = ""
+    private var lastMetricsKey: String = ""
+    private var lastAppliedLyricSize = -1f
     private var lastPlaying: Boolean? = null
     /** 卡片/控制栏是否展开；解锁状态下数秒后自动收起为无卡片纯歌词。 */
     private var chromeVisible = false
@@ -88,6 +91,13 @@ class DesktopLyricsService : Service() {
     private var dragStartY = 0
     private var touchSlop = 0
     private var touchableUnlocked: Boolean? = null
+    /** addView 失败后短暂节流，避免 50ms 轮询反复申请窗口触发 OEM 限制。 */
+    private var lastAddViewFailureMs = 0L
+    private var lastAddViewSuccessMs = 0L
+    private var lastInvisibleRecreateMs = 0L
+    private var invisibleSinceMs = 0L
+    private var invisibleRecreateCount = 0
+    private var lastLoggedShow: Boolean? = null
     private val handler = Handler(Looper.getMainLooper())
     // 逐字歌词需要在字级时间点切换颜色/加粗，progressMs 的 250ms 更新粒度太粗，
     // 这里用 50ms 轻量轮询；render/applyStyle 内部按渲染键去重，未变时不会重复 setText。
@@ -98,6 +108,16 @@ class DesktopLyricsService : Service() {
         }
     }
     private val hideChromeRunnable = Runnable { hideChrome() }
+    private val foregroundRunnable = Runnable {
+        syncVisibility()
+        if (!appInForeground) {
+            updateOverlay()
+            showChromeAndScheduleAutoHide()
+        } else {
+            settingsExpanded = false
+            handler.removeCallbacks(hideChromeRunnable)
+        }
+    }
 
     private val stateObserver = { _: PlayerRepository.Snapshot -> updateOverlay() }
     private val unlockedObserver = { unlocked: Boolean? ->
@@ -138,6 +158,7 @@ class DesktopLyricsService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(lyricTicker)
         handler.removeCallbacks(hideChromeRunnable)
+        handler.removeCallbacks(foregroundRunnable)
         PlayerRepository.state.removeObserver(stateObserver)
         PlayerSettings.desktopLyricUnlocked.removeObserver(unlockedObserver)
         loadJob?.cancel()
@@ -171,7 +192,21 @@ class DesktopLyricsService : Service() {
         }
     }
 
-    private fun createOverlay() {
+    /**
+     * 歌词区固定高度：避免 LinearLayout 在 UNSPECIFIED 高度测量下把 weight 子项压成 0。
+     * 开启显示翻译时每句歌词占「原文 + 译文」两行，需要预留双倍行高，
+     * 否则展开态被标题栏/控制栏挤占后译文会被裁掉（收起态歌词占满整窗所以不受影响）。
+     */
+    private fun lyricBoxHeight(): Int {
+        val density = resources.displayMetrics.density
+        val sizePx = PlayerSettings.desktopLyricSize(this) * density
+        val lines = PlayerSettings.desktopLyricMaxLines(this).coerceIn(1, 4)
+        val visualLines = lines * if (PlayerSettings.isDesktopLyricTranslate(this)) 2 else 1
+        val lineHeight = (sizePx * 1.2f + dp(4f)).toInt()
+        return (lineHeight * visualLines + dp(28f)).coerceAtLeast(dp(56f))
+    }
+
+    private fun createOverlay(): Boolean {
         val white = Color.argb(235, 255, 255, 255)
         val muted = Color.argb(175, 255, 255, 255)
 
@@ -221,8 +256,10 @@ class DesktopLyricsService : Service() {
         val lyricsText = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = PlayerSettings.desktopLyricSize(this@DesktopLyricsService)
+            // 未套 Span 的分支（前奏/无歌词）也必须保持白色，避免继承主题默认深色发暗。
+            setTextColor(Color.argb(235, 255, 255, 255))
             setLineSpacing(dp(4f).toFloat(), 1.15f)
-            setPadding(dp(12f), dp(14f), dp(12f), dp(14f))
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
             // 点击/拖动统一由父容器处理，避免消费事件导致卡片无法拖动。
             isClickable = false
         }
@@ -347,29 +384,39 @@ class DesktopLyricsService : Service() {
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         offsetX = dp(PlayerSettings.desktopLyricOffsetX(this))
         offsetY = dp(PlayerSettings.desktopLyricOffsetY(this))
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        val card = FrameLayout(this).apply {
             visibility = View.VISIBLE
             setOnTouchListener { v, event -> handleOverlayTouch(v, event) }
-            addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(
-                lyricsText,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
-            )
-            addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(settingsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50f)))
+            addView(header, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+            addView(lyricsText, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, lyricBoxHeight(), Gravity.TOP))
+            addView(controls, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            addView(settingsRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(50f), Gravity.BOTTOM))
         }
         val initialWidth = resources.displayMetrics.widthPixels - dp(16f)
-        card.measure(
-            View.MeasureSpec.makeMeasureSpec(initialWidth, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
-        cardHeight = card.measuredHeight
-        baseCardHeight = cardHeight
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(initialWidth, View.MeasureSpec.EXACTLY)
+        val unspecifiedHeight = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        header.measure(widthSpec, unspecifiedHeight)
+        controls.measure(widthSpec, unspecifiedHeight)
         measuredHeaderH = header.measuredHeight
         measuredControlsH = controls.measuredHeight
         measuredSettingsH = dp(50f)
+        // 歌词在窗口内绝对定位（topMargin = 标题栏高度），高度仅由字号/行数/翻译设置决定；
+        // 展开/收起只切标题栏与控制栏可见性，歌词像素位置完全不变，彻底消除位移与闪动。
+        (lyricsText.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.height = lyricBoxHeight()
+            lp.topMargin = measuredHeaderH
+            lyricsText.layoutParams = lp
+        }
+        (header.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.height = measuredHeaderH
+            header.layoutParams = lp
+        }
+        (controls.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.height = measuredControlsH
+            controls.layoutParams = lp
+        }
+        baseCardHeight = measuredHeaderH + lyricBoxHeight() + measuredControlsH
+        cardHeight = baseCardHeight
 
         headerRow = header
         lyricView = lyricsText
@@ -403,11 +450,18 @@ class DesktopLyricsService : Service() {
         params.x = offsetX
         params.y = offsetY
         touchableUnlocked = unlocked
-        runCatching { windowManager.addView(card, params) }
-            .onSuccess {
-                overlayView = card
-                layoutParams = params
-            }
+        val added = runCatching { windowManager.addView(card, params) }
+        return if (added.isSuccess) {
+            lastAddViewFailureMs = 0L
+            lastAddViewSuccessMs = System.currentTimeMillis()
+            overlayView = card
+            layoutParams = params
+            true
+        } else {
+            lastAddViewFailureMs = System.currentTimeMillis()
+            Log.e("DesktopLyrics", "addView failed", added.exceptionOrNull())
+            false
+        }
     }
 
     private fun controlIcon(
@@ -492,34 +546,43 @@ class DesktopLyricsService : Service() {
      * 展开/收起卡片本身只切可见性与歌词留白，不改窗口尺寸与位置；
      * 仅点击设置按钮或歌词内容/字号变化导致所需高度变化时更新一次窗口。
      */
-    private fun syncCardMetrics(view: LinearLayout) {
+    private fun syncCardMetrics(view: FrameLayout) {
         val params = layoutParams ?: return
         val lyric = lyricView ?: return
         val header = headerRow ?: return
         val controls = controlsRow ?: return
-        val settings = settingsRow ?: return
-        val prevHeader = header.visibility
-        val prevControls = controls.visibility
-        val prevSettings = settings.visibility
-        val prevTop = lyric.paddingTop
-        val prevBottom = lyric.paddingBottom
-        header.visibility = View.VISIBLE
-        controls.visibility = View.VISIBLE
-        settings.visibility = View.GONE
-        lyric.setPadding(dp(12f), dp(14f), dp(12f), dp(14f))
-        view.measure(
-            View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
-        val needed = view.measuredHeight
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY)
+        val unspecifiedHeight = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        header.measure(widthSpec, unspecifiedHeight)
+        controls.measure(widthSpec, unspecifiedHeight)
         measuredHeaderH = header.measuredHeight
         measuredControlsH = controls.measuredHeight
-        header.visibility = prevHeader
-        controls.visibility = prevControls
-        settings.visibility = prevSettings
-        lyric.setPadding(dp(12f), prevTop, dp(12f), prevBottom)
-        if (needed > baseCardHeight) baseCardHeight = needed
+        measuredSettingsH = dp(50f)
+        val lyricHeight = lyricBoxHeight()
+        // 歌词绝对定位：topMargin 与高度只随设置变化，不随当前歌词文本或展开/收起变化。
+        (lyric.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            if (lp.height != lyricHeight || lp.topMargin != measuredHeaderH) {
+                lp.height = lyricHeight
+                lp.topMargin = measuredHeaderH
+                lyric.layoutParams = lp
+            }
+        }
+        (header.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            if (lp.height != measuredHeaderH) {
+                lp.height = measuredHeaderH
+                header.layoutParams = lp
+            }
+        }
         val showSettings = PlayerSettings.isDesktopLyricUnlocked(this) && chromeVisible && settingsExpanded
+        (controls.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            val bottomMargin = if (showSettings) measuredSettingsH else 0
+            if (lp.height != measuredControlsH || lp.bottomMargin != bottomMargin) {
+                lp.height = measuredControlsH
+                lp.bottomMargin = bottomMargin
+                controls.layoutParams = lp
+            }
+        }
+        baseCardHeight = measuredHeaderH + lyricHeight + measuredControlsH
         val extra = if (showSettings) measuredSettingsH else 0
         val targetH = baseCardHeight + extra
         val maxUp = (resources.displayMetrics.heightPixels - targetH - dp(8f)).coerceAtLeast(0)
@@ -530,6 +593,7 @@ class DesktopLyricsService : Service() {
             params.height = targetH
             params.y = targetY
             runCatching { windowManager.updateViewLayout(view, params) }
+                .onFailure { Log.e("DesktopLyrics", "syncCardMetrics updateViewLayout failed", it) }
         }
     }
 
@@ -544,6 +608,7 @@ class DesktopLyricsService : Service() {
             params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.e("DesktopLyrics", "syncTouchability updateViewLayout failed", it) }
     }
 
     private fun showChrome() {
@@ -620,8 +685,49 @@ class DesktopLyricsService : Service() {
         colorRings.clear()
         colorDots.clear()
         lastStyleKey = ""
+        lastMetricsKey = ""
+        lastAppliedLyricSize = -1f
         lastRenderKey = ""
         lastPlaying = null
+        invisibleSinceMs = 0L
+    }
+
+    /**
+     * 部分 OEM（如 ColorOS）在切后台/通知栏展开期间会给 overlay 加 mForceHideNonSystemOverlayWindow，
+     * 之后即使条件恢复也不自动解除，导致窗口存在却 isVisible=false。
+     * 这里检测窗口长期不可见时移除并延迟重建，配合退避避免无限刷新。
+     */
+    private fun ensureWindowShown(view: FrameLayout) {
+        if (view.isShown) {
+            invisibleSinceMs = 0L
+            invisibleRecreateCount = 0
+            lastInvisibleRecreateMs = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        // 窗口刚 addView 后需要等系统完成首帧布局，且切后台过渡期会被 OEM 短暂强制隐藏，
+        // 给足宽限期并要求持续不可见，避免把正常的过渡隐藏误判成窗口失效而移除。
+        if (now - lastAddViewSuccessMs < 1500L) return
+        if (invisibleSinceMs == 0L) invisibleSinceMs = now
+        // 持续不可见超过 1.2s 后，每 500ms 用 updateViewLayout 轻唤醒窗口，
+        // 多数 OEM 过渡期强制隐藏会自行恢复，无需 removeView 重建（避免闪一下消失）。
+        if (now - invisibleSinceMs >= 1200L) {
+            if (now - lastInvisibleRecreateMs >= 500L) {
+                lastInvisibleRecreateMs = now
+                layoutParams?.let { runCatching { windowManager.updateViewLayout(view, it) } }
+            }
+        }
+        if (now - invisibleSinceMs < 4000L) return
+        invisibleSinceMs = 0L
+        lastInvisibleRecreateMs = now
+        invisibleRecreateCount++
+        Log.w("DesktopLyrics", "overlay not shown, recreate attempt=$invisibleRecreateCount")
+        if (runCatching { windowManager.removeView(view) }.isSuccess) {
+            clearOverlayRefs()
+            handler.postDelayed({
+                if (shouldShowOverlay()) syncVisibility()
+            }, 350L)
+        }
     }
 
     /**
@@ -630,11 +736,19 @@ class DesktopLyricsService : Service() {
      */
     private fun syncVisibility() {
         val show = shouldShowOverlay()
+        if (show != lastLoggedShow) {
+            lastLoggedShow = show
+            Log.d(
+                "DesktopLyrics",
+                "show=$show fg=$appInForeground playing=${isPlaying()} " +
+                    "unlocked=${PlayerSettings.isDesktopLyricUnlocked(this)} hasView=${overlayView != null}",
+            )
+        }
         val view = overlayView
         if (show) {
             if (view == null) {
-                createOverlay()
-                showChromeAndScheduleAutoHide()
+                if (System.currentTimeMillis() - lastAddViewFailureMs < 300L) return
+                if (createOverlay()) showChromeAndScheduleAutoHide()
             } else if (view.visibility != View.VISIBLE) {
                 view.visibility = View.VISIBLE
                 layoutParams?.let { runCatching { windowManager.updateViewLayout(view, it) } }
@@ -647,8 +761,12 @@ class DesktopLyricsService : Service() {
             settingsExpanded = false
             chromeVisible = false
             if (view != null) {
-                runCatching { windowManager.removeView(view) }
-                clearOverlayRefs()
+                val removed = runCatching { windowManager.removeView(view) }
+                if (removed.isSuccess) {
+                    clearOverlayRefs()
+                } else {
+                    Log.e("DesktopLyrics", "removeView failed", removed.exceptionOrNull())
+                }
             }
         }
     }
@@ -656,6 +774,7 @@ class DesktopLyricsService : Service() {
     private fun updateOverlay() {
         syncVisibility()
         if (!shouldShowOverlay()) return
+        overlayView?.let { ensureWindowShown(it) }
         val view = overlayView ?: return
         val lyricText = lyricView ?: return
         val song = PlayerRepository.state.value?.mediaId?.toLongOrNull()?.let(SongRegistry::find)
@@ -739,10 +858,42 @@ class DesktopLyricsService : Service() {
         }
         val index = LyricsParser.indexAt(lyrics, adjusted)
         if (index < 0) {
-            val key = "$keyPrefix|pre|${(0 until maxLines.coerceAtMost(lyrics.size)).joinToString("|") { displayLineText(it, translate) }}"
+            // 前奏阶段（尚未到第一句时间戳）：与正常播放态统一使用白色，译文用柔和白，
+            // 避免纯文本继承主题默认深色，导致每首歌第一句发暗、出人声才变白。
+            val preview = (0 until maxLines.coerceAtMost(lyrics.size)).map { displayLineText(it, translate) }
+            val key = "$keyPrefix|pre|${preview.joinToString("|")}"
             if (key == lastRenderKey) return
             lastRenderKey = key
-            view.text = (0 until maxLines.coerceAtMost(lyrics.size)).joinToString("\n") { displayLineText(it, translate) }
+            val white = Color.argb(235, 255, 255, 255)
+            val softWhite = Color.argb(175, 255, 255, 255)
+            val spanned = SpannableString(preview.joinToString("\n"))
+            var cursor = 0
+            for (i in preview.indices) {
+                val lineEnd = cursor + preview[i].length
+                if (lineEnd <= spanned.length) {
+                    spanned.setSpan(
+                        ForegroundColorSpan(white),
+                        cursor,
+                        lineEnd,
+                        SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                    val translation = lyrics[i].translation.takeIf { translate }.orEmpty()
+                    if (translation.isNotBlank()) {
+                        val trStart = cursor + lyrics[i].text.length + 1
+                        val trEnd = trStart + translation.length
+                        if (trEnd <= lineEnd) {
+                            spanned.setSpan(
+                                ForegroundColorSpan(softWhite),
+                                trStart,
+                                trEnd,
+                                SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE,
+                            )
+                        }
+                    }
+                }
+                cursor = lineEnd + 1
+            }
+            view.text = spanned
             return
         }
         // 当前播放行固定显示在第一行并高亮，不再把上一行顶到首行（否则会看起来慢一整行）。
@@ -816,7 +967,7 @@ class DesktopLyricsService : Service() {
         view.text = spanned
     }
 
-    private fun applyStyle(view: LinearLayout) {
+    private fun applyStyle(view: FrameLayout) {
         val size = PlayerSettings.desktopLyricSize(this)
         val transparency = PlayerSettings.desktopLyricAlpha(this).coerceIn(0f, 100f)
         val opacity = 100f - transparency
@@ -827,18 +978,22 @@ class DesktopLyricsService : Service() {
         val showChrome = unlocked && chromeVisible
         val showSettings = showChrome && settingsExpanded
         syncTouchability(view, unlocked)
-        val key = "$size|$transparency|$bgColor|$unlocked|$showChrome|$showSettings|${measuredHeaderH}x${measuredControlsH}x${measuredSettingsH}"
+        val metricsKey = "$size|${lyricBoxHeight()}|$showSettings"
+        val key = "$metricsKey|$transparency|$bgColor|$unlocked|$showChrome"
         if (key != lastStyleKey) {
             lastStyleKey = key
-            syncCardMetrics(view)
-            lyricView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-            // 收起态用歌词上下留白补回标题栏/控制栏高度，在固定窗口中歌词绝对位置不变。
-            lyricView?.setPadding(
-                dp(12f),
-                dp(14f) + if (showChrome) 0 else measuredHeaderH,
-                dp(12f),
-                dp(14f) + if (showChrome) 0 else measuredControlsH,
-            )
+            // 仅设置或快捷设置行展开时重算窗口；展开/收起只切可见性与背景，不触发任何重排。
+            if (metricsKey != lastMetricsKey) {
+                lastMetricsKey = metricsKey
+                syncCardMetrics(view)
+            }
+            if (size != lastAppliedLyricSize) {
+                lastAppliedLyricSize = size
+                lyricView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+                // 歌词区用 weight 占满固定窗口内剩余空间，展开/收起只切标题栏与控制栏可见性，
+                // 不再给歌词补 padding（否则收起时上下留白会吃掉歌词高度导致歌词消失）。
+                lyricView?.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            }
             view.background = if (showChrome) {
                 GradientDrawable().apply {
                     cornerRadius = dp(12f).toFloat()
@@ -878,16 +1033,10 @@ class DesktopLyricsService : Service() {
         fun setAppForeground(foreground: Boolean) {
             appInForeground = foreground
             instance?.let { service ->
-                service.handler.post {
-                    service.syncVisibility()
-                    if (!foreground) {
-                        service.updateOverlay()
-                        service.showChromeAndScheduleAutoHide()
-                    } else {
-                        service.settingsExpanded = false
-                        service.handler.removeCallbacks(service.hideChromeRunnable)
-                    }
-                }
+                service.handler.removeCallbacks(service.foregroundRunnable)
+                // 切到后台时短暂等待系统完成 Activity 窗口隐藏，随后立即创建窗口；
+                // 若 OEM 过渡期拒绝 addView，靠 300ms 重试与不可见唤醒快速恢复。
+                service.handler.postDelayed(service.foregroundRunnable, if (foreground) 0L else 250L)
             }
         }
 
