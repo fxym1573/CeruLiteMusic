@@ -1,6 +1,7 @@
 package com.cerulite.music.player
 
-import android.util.Log
+import com.cerulite.music.util.AppLogger
+
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -89,17 +90,17 @@ internal class CencStreamCipher(private val cekHex: String) : StreamCipher {
         val parsed = try {
             parseCenc(header)
         } catch (e: Exception) {
-            Log.w("CencDecrypt", "parseCenc 异常: ${e.javaClass.simpleName} ${e.message}")
+            AppLogger.warn("CencDecrypt", "parseCenc 异常: ${e.javaClass.simpleName} ${e.message}")
             null
         }
         if (parsed != null && parsed.first.isNotEmpty()) {
             samples = parsed.first
             ready = true
             codecLabel = parsed.second
-            Log.i("CencDecrypt", "sample 表解析成功 codec=$codecLabel count=${samples.size} header=${header.size}B firstIV=${samples[0].iv.joinToString("") { "%02x".format(it) }}")
+            AppLogger.info("CencDecrypt", "sample 表解析成功 codec=$codecLabel count=${samples.size} header=${header.size}B firstIV=${samples[0].iv.joinToString("") { "%02x".format(it) }}")
         } else if (header.size >= MAX_HEADER) {
             parseFailed = true
-            Log.w("CencDecrypt", "sample 表解析失败 header=${header.size}B")
+            AppLogger.warn("CencDecrypt", "sample 表解析失败 header=${header.size}B")
         }
     }
 

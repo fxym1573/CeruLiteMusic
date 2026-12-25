@@ -1,5 +1,8 @@
 package com.cerulite.music.ui.components
 
+import com.cerulite.music.util.AppToast
+import com.cerulite.music.util.ToastAction
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,8 +61,8 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.cerulite.music.R
@@ -82,6 +85,7 @@ import com.cerulite.music.data.SongQuality
 import com.cerulite.music.data.SongRegistry
 import com.cerulite.music.data.SongSource
 import com.cerulite.music.player.CrossSourceResolver
+import com.cerulite.music.player.DesktopLyricsService
 import com.cerulite.music.player.PlaybackResolver
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.theme.AppIcons
@@ -446,6 +450,9 @@ fun SongActionsDialog(
     val lyricModeLabel = stringResource(
         if (lyricModeState == PlayerSettings.LYRIC_MODE_WORD) R.string.lyric_mode_word_first else R.string.lyric_mode_line_first
     )
+    val desktopLyricEnabled by PlayerSettings.desktopLyricEnabled.observeAsState(
+        PlayerSettings.isDesktopLyricEnabled(context)
+    )
 
     if (showQualityInfo) {
         LocalQualityInfoDialog(song, qualityInfo, onDismiss = { showQualityInfo = false })
@@ -485,7 +492,14 @@ fun SongActionsDialog(
         }
         fun startDownload(qualityValue: String) {
             showDownloadQuality = false
+            onDismiss()
             val appContext = context.applicationContext
+            AppToast.showAction(
+                appContext,
+                appContext.getString(R.string.download_started),
+                appContext.getString(R.string.download_started_hint),
+                ToastAction.OPEN_DOWNLOADS,
+            )
             val task = DownloadTask(
                 songId = song.id,
                 title = song.title,
@@ -539,7 +553,7 @@ fun SongActionsDialog(
                         ),
                     )
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(appContext, appContext.getString(R.string.download_success, result.displayName), Toast.LENGTH_SHORT).show()
+                        AppToast.show(appContext, appContext.getString(R.string.download_success, result.displayName), AppToast.SHORT)
                     }
                 } catch (e: Exception) {
                     val cancelled = e is DownloadCancelledException
@@ -556,15 +570,11 @@ fun SongActionsDialog(
                     }
                     if (!deletedByUser) {
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(
-                                appContext,
-                                if (cancelled) {
+                            AppToast.show(appContext, if (cancelled) {
                                     appContext.getString(R.string.download_cancelled)
                                 } else {
                                     appContext.getString(R.string.download_failed, message)
-                                },
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                                }, AppToast.SHORT)
                         }
                     }
                 }
@@ -742,7 +752,28 @@ fun SongActionsDialog(
                 if (song.sourceType != SongSource.LOCAL) {
                     ActionsGridButton(Icons.Filled.Download, stringResource(R.string.download)) { showDownloadQuality = true }
                 }
-                ActionsGridButton(Icons.Filled.Lyrics, stringResource(R.string.desktop_lyric)) { }
+                ActionsGridButton(
+                    icon = Icons.Filled.Lyrics,
+                    label = stringResource(R.string.desktop_lyric),
+                    tint = if (desktopLyricEnabled) Brand else null,
+                ) {
+                    val next = !desktopLyricEnabled
+                    if (next && !Settings.canDrawOverlays(context)) {
+                        AppToast.show(context, context.getString(R.string.overlay_permission_required), AppToast.LONG)
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}"),
+                                ),
+                            )
+                        }
+                    } else {
+                        PlayerSettings.setDesktopLyricEnabled(context, next)
+                        if (next) DesktopLyricsService.start(context) else DesktopLyricsService.stop(context)
+                        AppToast.show(context, if (next) "已开启桌面歌词" else "已关闭桌面歌词", AppToast.SHORT)
+                    }
+                }
                 ActionsGridButton(
                     icon = if (sleepTimerActive) Icons.Filled.AlarmOn else Icons.Filled.Alarm,
                     label = stringResource(R.string.timer),
@@ -816,6 +847,8 @@ fun SongListItemActionsDialog(
     onDismiss: () -> Unit,
     onDownloadFormatMismatch: suspend (String, String, Int) -> Boolean = { _, _, _ -> true },
     onOpenSongInfo: (Song) -> Unit = {},
+    /** 仅「我的歌单」详情内传入：在「关于」后显示「删除」，点击后把在线单曲移出当前歌单。 */
+    onRemoveFromPlaylist: (() -> Unit)? = null,
 ) {
     if (song == null) return
     val context = LocalContext.current
@@ -841,7 +874,7 @@ fun SongListItemActionsDialog(
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             }.getOrElse { error ->
                 AppLogger.error(context, "SongActionsDialog", "生成分享 Uri 失败: ${song.title}", error)
-                Toast.makeText(context, "无法分享该文件", Toast.LENGTH_SHORT).show()
+                AppToast.show(context, "无法分享该文件", AppToast.SHORT)
                 return
             }
             else -> {
@@ -849,7 +882,7 @@ fun SongListItemActionsDialog(
                 if (uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT) {
                     uri
                 } else {
-                    Toast.makeText(context, "文件不存在或路径无效", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "文件不存在或路径无效", AppToast.SHORT)
                     return
                 }
             }
@@ -867,7 +900,7 @@ fun SongListItemActionsDialog(
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         runCatching { context.startActivity(chooser) }.onFailure {
             AppLogger.error(context, "SongActionsDialog", "分享本地歌曲失败: ${song.title}", it)
-            Toast.makeText(context, "无法分享该文件", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "无法分享该文件", AppToast.SHORT)
         }
     }
 
@@ -886,14 +919,10 @@ fun SongListItemActionsDialog(
             }.onFailure { AppLogger.error(context, "SongActionsDialog", "删除本地歌曲失败: ${song.title}", it) }
             MusicRepository.scanAsync(context)
             MusicRepository.scanSelectedFoldersAsync(context)
-            Toast.makeText(
-                context,
-                if (deleted) "已删除歌曲" else "删除失败，可能需要存储权限",
-                Toast.LENGTH_SHORT,
-            ).show()
+            AppToast.show(context, if (deleted) "已删除歌曲" else "删除失败，可能需要存储权限", AppToast.SHORT)
         } else {
             MusicRepository.removeLocalSong(context, song)
-            Toast.makeText(context, "已从列表中移除", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "已从列表中移除", AppToast.SHORT)
         }
         showLocalDeleteConfirm = false
         deleteLocalFileToo = false
@@ -1025,7 +1054,14 @@ fun SongListItemActionsDialog(
         }
         fun startDownload(qualityValue: String) {
             showDownloadQuality = false
+            onDismiss()
             val appContext = context.applicationContext
+            AppToast.showAction(
+                appContext,
+                appContext.getString(R.string.download_started),
+                appContext.getString(R.string.download_started_hint),
+                ToastAction.OPEN_DOWNLOADS,
+            )
             val task = DownloadTask(
                 songId = song.id,
                 title = song.title,
@@ -1079,7 +1115,7 @@ fun SongListItemActionsDialog(
                         ),
                     )
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(appContext, appContext.getString(R.string.download_success, result.displayName), Toast.LENGTH_SHORT).show()
+                        AppToast.show(appContext, appContext.getString(R.string.download_success, result.displayName), AppToast.SHORT)
                     }
                 } catch (e: Exception) {
                     val cancelled = e is DownloadCancelledException
@@ -1096,15 +1132,11 @@ fun SongListItemActionsDialog(
                     }
                     if (!deletedByUser) {
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(
-                                appContext,
-                                if (cancelled) {
+                            AppToast.show(appContext, if (cancelled) {
                                     appContext.getString(R.string.download_cancelled)
                                 } else {
                                     appContext.getString(R.string.download_failed, message)
-                                },
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                                }, AppToast.SHORT)
                         }
                     }
                 }
@@ -1263,21 +1295,24 @@ fun SongListItemActionsDialog(
 
             Spacer(Modifier.height(10.dp))
 
+            val removeFromPlaylist = onRemoveFromPlaylist
+            val showRemoveFromPlaylist = song.sourceType != SongSource.LOCAL && removeFromPlaylist != null
+            val actionButtonWidth = if (showRemoveFromPlaylist) 48.dp else 52.dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 if (song.sourceType != SongSource.LOCAL) {
-                    ActionsGridButton(Icons.Filled.Download, stringResource(R.string.download)) { showDownloadQuality = true }
-                    ActionsGridButton(Icons.Filled.ChatBubbleOutline, stringResource(R.string.comment)) { showComments = true }
+                    ActionsGridButton(Icons.Filled.Download, stringResource(R.string.download), width = actionButtonWidth) { showDownloadQuality = true }
+                    ActionsGridButton(Icons.Filled.ChatBubbleOutline, stringResource(R.string.comment), width = actionButtonWidth) { showComments = true }
                 }
-                ActionsGridButton(AppIcons.PlayNext, "下一首播放") {
+                ActionsGridButton(AppIcons.PlayNext, "下一首播放", width = actionButtonWidth) {
                     PlayerRepository.addToQueueNext(song)
-                    Toast.makeText(context, "已添加到下一首播放", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "已添加到下一首播放", AppToast.SHORT)
                     onDismiss()
                 }
-                ActionsGridButton(Icons.Filled.Add, stringResource(R.string.add_to_playlist)) { showPicker = true }
-                ActionsGridButton(Icons.Filled.Info, stringResource(R.string.about)) {
+                ActionsGridButton(Icons.Filled.Add, stringResource(R.string.add_to_playlist), width = actionButtonWidth) { showPicker = true }
+                ActionsGridButton(Icons.Filled.Info, stringResource(R.string.about), width = actionButtonWidth) {
                     if (song.sourceType == SongSource.LOCAL) {
                         qualityInfo = AudioQualityStore.peek(song)
                         showQualityInfo = true
@@ -1290,6 +1325,12 @@ fun SongListItemActionsDialog(
                         }
                     } else {
                         showSongInfo = true
+                    }
+                }
+                if (showRemoveFromPlaylist && removeFromPlaylist != null) {
+                    ActionsGridButton(AppIcons.Delete, "删除", width = actionButtonWidth) {
+                        removeFromPlaylist()
+                        onDismiss()
                     }
                 }
             }
@@ -1434,6 +1475,7 @@ private fun ActionsGridButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     tint: androidx.compose.ui.graphics.Color? = null,
+    width: androidx.compose.ui.unit.Dp = 52.dp,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1441,7 +1483,7 @@ private fun ActionsGridButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(52.dp)
+            .width(width)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp),

@@ -73,11 +73,11 @@ object KuwoLyricsClient {
             val raw = Base64.encodeToString(rawBytes, Base64.NO_WRAP)
             val lines = PlatformLyricsDecoder.decode("kw", "kwkrc", raw)
             if (lines.isEmpty()) {
-                AppLogger.verbose(context.applicationContext, TAG, "酷我逐字歌词解析为空 rid=$normalized")
+                AppLogger.debug(context.applicationContext, TAG, "酷我逐字歌词解析为空 rid=$normalized")
             }
             lines
         } catch (e: Exception) {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext,
                 TAG,
                 "酷我逐字歌词获取失败 rid=$normalized: ${e.message}",
@@ -110,7 +110,7 @@ object KuwoLyricsClient {
         if (lines.size < 3) return@withContext emptyList()
         val ratio = LyricMatch.durationRatio(lines, expectedDurationMs)
         if (!LyricMatch.durationMatches(lines, expectedDurationMs)) {
-            AppLogger.verbose(
+            AppLogger.debug(
                 context.applicationContext, TAG,
                 "酷我自带rid逐字时长不匹配 rid=$normalized ratio=${"%.2f".format(ratio)} expected=${expectedDurationMs}ms",
             )
@@ -120,14 +120,14 @@ object KuwoLyricsClient {
         if (refNorm.isEmpty()) return@withContext emptyList()
         val score = LyricMatch.lyricScore(lines.map { it.text }, refNorm)
         if (score >= 0.4) {
-            AppLogger.verbose(
+            AppLogger.debug(
                 context.applicationContext, TAG,
                 "酷我自带rid逐字命中 rid=$normalized score=${"%.2f".format(score)} " +
                     "ratio=${"%.2f".format(ratio)} lines=${lines.size}",
             )
             lines
         } else {
-            AppLogger.verbose(
+            AppLogger.debug(
                 context.applicationContext, TAG,
                 "酷我自带rid逐字未命中 rid=$normalized score=${"%.2f".format(score)}",
             )
@@ -179,7 +179,7 @@ object KuwoLyricsClient {
             }
         }
         if (candidates.isEmpty()) {
-            AppLogger.verbose(context.applicationContext, TAG, "酷我逐字回退无候选 title=$title artist=$artist")
+            AppLogger.warn(context.applicationContext, TAG, "酷我逐字回退无候选 title=$title artist=$artist")
             return@withContext emptyList()
         }
 
@@ -192,7 +192,7 @@ object KuwoLyricsClient {
                     if (lines.size < 3 || lines.none { it.words.isNotEmpty() }) return@async null
                     // 时长硬门槛：同歌名不同编曲/短版的时间轴会提前滚完，宁可回退原生逐行歌词。
                     if (!LyricMatch.durationMatches(lines, expectedDurationMs)) {
-                        AppLogger.verbose(
+                        AppLogger.debug(
                             context.applicationContext, TAG,
                             "酷我逐字候选时长不符淘汰 rid=${cand.rid} name=${cand.name} " +
                                 "ratio=${"%.2f".format(LyricMatch.durationRatio(lines, expectedDurationMs))} " +
@@ -212,7 +212,7 @@ object KuwoLyricsClient {
             }.awaitAll().filterNotNull()
         }
         if (scored.isEmpty()) {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "酷我逐字回退无逐字候选 title=$title artist=$artist candidates=${candidates.size}",
             )
@@ -221,7 +221,7 @@ object KuwoLyricsClient {
 
         val best = scored.maxByOrNull { it.total }!!
         if (best.lyricScore >= 0.4 && best.total >= 0.45) {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "酷我逐字回退命中 rid=${best.cand.rid} name=${best.cand.name} artist=${best.cand.artist} " +
                     "title=$title artist=$artist lyric=${"%.2f".format(best.lyricScore)} " +
@@ -229,7 +229,7 @@ object KuwoLyricsClient {
             )
             best.lines
         } else {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "酷我逐字回退未命中 title=$title artist=$artist " +
                     "bestLyric=${"%.2f".format(best.lyricScore)} bestMeta=${"%.2f".format(best.meta)} " +
@@ -284,7 +284,7 @@ object KuwoLyricsClient {
             }
             return result
         } catch (e: Exception) {
-            AppLogger.verbose(context.applicationContext, TAG, "酷我逐字候选搜索失败 keyword=$keyword: ${e.message}")
+            AppLogger.warn(context.applicationContext, TAG, "酷我逐字候选搜索失败 keyword=$keyword: ${e.message}")
             return emptyList()
         } finally {
             connection?.disconnect()

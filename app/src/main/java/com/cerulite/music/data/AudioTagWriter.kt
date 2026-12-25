@@ -34,11 +34,15 @@ object AudioTagWriter {
         tag.setField(FieldKey.TITLE, newTitle)
         tag.setField(FieldKey.ARTIST, newArtist)
         tag.setField(FieldKey.ALBUM, newAlbum)
-        if (coverBytes != null) {
+        val embedCover = coverBytes?.let { CoverArtNormalizer.normalize(it) }
+        if (embedCover != null) {
+            val (width, height) = CoverArtNormalizer.dimensions(embedCover)
             val artwork = ArtworkFactory.getNew().apply {
-                mimeType = if (coverBytes.isPng()) "image/png" else "image/jpeg"
+                mimeType = CoverArtNormalizer.mimeType(embedCover)
                 pictureType = 3 // FRONT_COVER
-                binaryData = coverBytes
+                binaryData = embedCover
+                if (width > 0) this.width = width
+                if (height > 0) this.height = height
             }
             runCatching { tag.deleteArtworkField() }
             tag.setField(artwork)
@@ -57,14 +61,10 @@ object AudioTagWriter {
                 context.contentResolver.update(uri, values, null, null)
             }
         }
-        if (coverBytes != null) MusicRepository.rememberCover(song, coverBytes)
+        if (embedCover != null) MusicRepository.rememberCover(song, embedCover)
         runCatching {
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("audio/*"), null)
         }
-        AppLogger.verbose(context, "AudioTagWriter", "已更新本地歌曲信息: ${song.filePath}")
+        AppLogger.info(context, "AudioTagWriter", "已更新本地歌曲信息: ${song.filePath}")
     }
-
-    private fun ByteArray.isPng(): Boolean =
-        size >= 4 && this[0] == 0x89.toByte() && this[1] == 0x50.toByte() &&
-            this[2] == 0x4E.toByte() && this[3] == 0x47.toByte()
 }

@@ -74,7 +74,7 @@ object MusicRepository {
                     val titleFromFile = name.substringBeforeLast('.')
                     val parsed = parseTitleArtist(titleFromFile)
                     val uri = Uri.fromFile(file)
-                    AppLogger.verbose(context, "MusicRepository", "目录扫描到《$titleFromFile》路径=${file.absolutePath}")
+                    AppLogger.debug(context, "MusicRepository", "目录扫描到《$titleFromFile》路径=${file.absolutePath}")
                     result += Song(
                         id = file.absolutePath.hashCode().toLong(),
                         title = parsed.first.ifBlank { "未知歌曲" },
@@ -146,7 +146,7 @@ object MusicRepository {
                     val titleFromFile = name.substringBeforeLast('.')
                     val parsed = parseTitleArtist(titleFromFile)
                     val uri = android.net.Uri.fromFile(file)
-                    AppLogger.verbose(context, "MusicRepository", "文件补充扫描到《$titleFromFile》路径=${file.absolutePath}")
+                    AppLogger.debug(context, "MusicRepository", "文件补充扫描到《$titleFromFile》路径=${file.absolutePath}")
                     result += Song(
                         id = file.absolutePath.hashCode().toLong(),
                         title = parsed.first.ifBlank { "未知歌曲" },
@@ -176,7 +176,7 @@ object MusicRepository {
         }
         val audioGranted = ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
         val fullOrganize = PlayerSettings.getLocalScanMode(context) == PlayerSettings.SCAN_MODE_FULL
-        AppLogger.verbose(
+        AppLogger.debug(
             context,
             "MusicRepository",
             "开始扫描 SDK=${Build.VERSION.SDK_INT} 音频权限=$audioGranted 目录=${ScanFoldersRepository.loadPaths(context).size} 整理模式=${if (fullOrganize) "完整整理" else "后台整理"}",
@@ -234,10 +234,10 @@ object MusicRepository {
                 }
                 if (isExcludedAudio(context, filePath)) continue
                 if (useLegacyPath && filePath.isNotBlank() && !File(filePath).isFile) {
-                    AppLogger.verbose(context, "MusicRepository", "跳过失效歌曲《$title》：$filePath")
+                    AppLogger.warn(context, "MusicRepository", "跳过失效歌曲《$title》：$filePath")
                     continue
                 }
-                AppLogger.verbose(
+                AppLogger.debug(
                     context,
                     "MusicRepository",
                     "扫描到《$title》路径=${filePath.ifBlank { "未知" }}",
@@ -280,7 +280,7 @@ object MusicRepository {
         lyricsCache.clear()
         lrcIndexRef.set(null)
         val deduped = distinctByIdentity(scanned + supplemental)
-        AppLogger.verbose(
+        AppLogger.info(
             context,
             "MusicRepository",
             "扫描完成，共 ${deduped.size} 首歌曲（MediaStore ${scanned.size} + 文件/目录补充 ${supplemental.size}）",
@@ -323,7 +323,7 @@ object MusicRepository {
         if (visible.size != songs.size) saveCache(context, visible)
         cachedSongsRef.set(visible)
         updated.postValue((updated.value ?: 0) + 1)
-        AppLogger.verbose(context, "MusicRepository", "从缓存恢复 ${visible.size} 首本地歌曲")
+        AppLogger.info(context, "MusicRepository", "从缓存恢复 ${visible.size} 首本地歌曲")
     }
 
     private fun saveCache(context: Context, songs: List<Song>) {
@@ -432,11 +432,11 @@ object MusicRepository {
         cachedSongsRef.set(songs)
         if (saveToCache) saveCache(context, songs)
         if (unchanged) {
-            AppLogger.verbose(context, "MusicRepository", "$reason，与当前列表一致，跳过界面刷新")
+            AppLogger.debug(context, "MusicRepository", "$reason，与当前列表一致，跳过界面刷新")
             return
         }
         updated.postValue((updated.value ?: 0) + 1)
-        AppLogger.verbose(context, "MusicRepository", "$reason，当前 ${songs.size} 首")
+        AppLogger.debug(context, "MusicRepository", "$reason，当前 ${songs.size} 首")
     }
 
     private fun isApeFile(song: Song): Boolean =
@@ -512,7 +512,7 @@ object MusicRepository {
         if (publishProgress != null && enrichedCount > 0 && enrichedCount % 10 != 0) {
             publishProgress(current.toList())
         }
-        AppLogger.verbose(context, "MusicRepository", "歌曲信息整理完成，补齐 $enrichedCount 首")
+        AppLogger.info(context, "MusicRepository", "歌曲信息整理完成，补齐 $enrichedCount 首")
         return current.toList()
     }
 
@@ -550,13 +550,13 @@ object MusicRepository {
                 ApeMacHeaderReader.read(context, uri)
             }
             if (macHeader != null) {
-                AppLogger.verbose(
+                AppLogger.debug(
                     context,
                     "ApeMacHeaderReader",
                     "解析 ${filePath.substringAfterLast('/')} MAC v${macHeader.versionLabel} 时长=${macHeader.durationMs}ms 采样率=${macHeader.sampleRateHz}Hz 位深=${macHeader.bitsPerSample}bit",
                 )
             } else {
-                AppLogger.verbose(context, "ApeMacHeaderReader", "解析 MAC 头失败：$filePath")
+                AppLogger.warn(context, "ApeMacHeaderReader", "解析 MAC 头失败：$filePath")
             }
             val ape = if (file.isFile) ApeTagReader.read(file) else ApeTags(null, null)
             return AudioMetadata(
@@ -721,7 +721,7 @@ object MusicRepository {
         val found = readLrcFromPath(song.filePath, lrcNames, bases)
             ?: readLrcFromMediaStore(context, song.filePath, lrcNames, bases)
 
-        AppLogger.verbose(
+        AppLogger.warn(
             context,
             "MusicRepository",
             "查找《${song.title}》同名歌词：${if (found.isNullOrBlank()) "失败，未找到 $lrcNames" else "成功(${found.length} 字符，${audioName})"}",

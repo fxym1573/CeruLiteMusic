@@ -1,5 +1,7 @@
 package com.cerulite.music.player
 
+import com.cerulite.music.util.AppToast
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -19,7 +21,6 @@ import android.provider.Settings
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
-import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -30,7 +31,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.cerulite.music.R
 import com.cerulite.music.data.EmbeddedTagReader
@@ -234,7 +234,7 @@ class DesktopLyricsService : Service() {
         val close = controlIcon(R.drawable.ic_desk_close, white, dp(4f)) {
             PlayerSettings.setDesktopLyricEnabled(this@DesktopLyricsService, false)
             stop(this@DesktopLyricsService)
-            Toast.makeText(this@DesktopLyricsService, "已关闭桌面歌词", Toast.LENGTH_SHORT).show()
+            AppToast.show(this@DesktopLyricsService, "已关闭桌面歌词", AppToast.SHORT)
         }
         header.addView(
             titleRow,
@@ -273,11 +273,7 @@ class DesktopLyricsService : Service() {
         val lock = controlIcon(R.drawable.ic_desk_lock, white, dp(6f)) {
             val unlocked = PlayerSettings.isDesktopLyricUnlocked(this@DesktopLyricsService)
             PlayerSettings.setDesktopLyricUnlocked(this@DesktopLyricsService, !unlocked)
-            Toast.makeText(
-                this@DesktopLyricsService,
-                if (unlocked) "已锁定桌面歌词" else "已解锁桌面歌词",
-                Toast.LENGTH_SHORT,
-            ).show()
+            AppToast.show(this@DesktopLyricsService, if (unlocked) "已锁定桌面歌词" else "已解锁桌面歌词", AppToast.SHORT)
         }
         val prev = controlIcon(R.drawable.ic_desk_prev, white, dp(6f)) {
             PlayerRepository.previous()
@@ -459,7 +455,7 @@ class DesktopLyricsService : Service() {
             true
         } else {
             lastAddViewFailureMs = System.currentTimeMillis()
-            Log.e("DesktopLyrics", "addView failed", added.exceptionOrNull())
+            AppLogger.error("DesktopLyrics", "addView failed", added.exceptionOrNull())
             false
         }
     }
@@ -593,7 +589,7 @@ class DesktopLyricsService : Service() {
             params.height = targetH
             params.y = targetY
             runCatching { windowManager.updateViewLayout(view, params) }
-                .onFailure { Log.e("DesktopLyrics", "syncCardMetrics updateViewLayout failed", it) }
+                .onFailure { AppLogger.error("DesktopLyrics", "syncCardMetrics updateViewLayout failed", it) }
         }
     }
 
@@ -608,7 +604,7 @@ class DesktopLyricsService : Service() {
             params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         runCatching { windowManager.updateViewLayout(view, params) }
-            .onFailure { Log.e("DesktopLyrics", "syncTouchability updateViewLayout failed", it) }
+            .onFailure { AppLogger.error("DesktopLyrics", "syncTouchability updateViewLayout failed", it) }
     }
 
     private fun showChrome() {
@@ -721,7 +717,7 @@ class DesktopLyricsService : Service() {
         invisibleSinceMs = 0L
         lastInvisibleRecreateMs = now
         invisibleRecreateCount++
-        Log.w("DesktopLyrics", "overlay not shown, recreate attempt=$invisibleRecreateCount")
+        AppLogger.warn("DesktopLyrics", "overlay not shown, recreate attempt=$invisibleRecreateCount")
         if (runCatching { windowManager.removeView(view) }.isSuccess) {
             clearOverlayRefs()
             handler.postDelayed({
@@ -738,7 +734,7 @@ class DesktopLyricsService : Service() {
         val show = shouldShowOverlay()
         if (show != lastLoggedShow) {
             lastLoggedShow = show
-            Log.d(
+            AppLogger.debug(
                 "DesktopLyrics",
                 "show=$show fg=$appInForeground playing=${isPlaying()} " +
                     "unlocked=${PlayerSettings.isDesktopLyricUnlocked(this)} hasView=${overlayView != null}",
@@ -765,7 +761,7 @@ class DesktopLyricsService : Service() {
                 if (removed.isSuccess) {
                     clearOverlayRefs()
                 } else {
-                    Log.e("DesktopLyrics", "removeView failed", removed.exceptionOrNull())
+                    AppLogger.error("DesktopLyrics", "removeView failed", removed.exceptionOrNull())
                 }
             }
         }

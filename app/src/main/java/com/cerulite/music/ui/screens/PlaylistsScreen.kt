@@ -1,10 +1,11 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -121,11 +122,16 @@ fun PlaylistsScreen(
     onPlayOne: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
     onBatchOperate: (List<Song>) -> Unit = {},
+    /** 歌单详情内的单曲「更多」回调，附带上歌单 ID，用于支持从歌单移除在线单曲。 */
+    onSongMoreInPlaylist: ((Song, Long) -> Unit)? = null,
+    /** 外部（如单曲弹窗移除歌曲）触发的歌单内容刷新计数。 */
+    extraRefreshKey: Int = 0,
 ) {
     val context = LocalContext.current
     val store = remember { PlaylistStore(context) }
     val songs = rememberSongs()
     var refreshKey by remember { mutableIntStateOf(0) }
+    val effectiveRefreshKey = refreshKey + extraRefreshKey
     var detailId by remember { mutableStateOf<Long?>(null) }
     var showCreate by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf(TextFieldValue("")) }
@@ -146,9 +152,9 @@ fun PlaylistsScreen(
     var favoriteRevision by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    val allPlaylists = remember(songs, refreshKey) { store.playlists() }
+    val allPlaylists = remember(songs, effectiveRefreshKey) { store.playlists() }
     // 歌单封面取第一首单曲的封面（含本地内嵌封面与在线歌曲封面）
-    val playlistFirstSongs = remember(allPlaylists, songs, refreshKey) {
+    val playlistFirstSongs = remember(allPlaylists, songs, effectiveRefreshKey) {
         allPlaylists.associate { playlist ->
             val firstSongId = store.songs(playlist.id).firstOrNull()
             val song = firstSongId?.let { SongRegistry.find(it) }
@@ -162,7 +168,7 @@ fun PlaylistsScreen(
         }
     }
     val detail = allPlaylists.firstOrNull { it.id == detailId }
-    val selfPlaylists = remember(allPlaylists, sortMode, refreshKey) {
+    val selfPlaylists = remember(allPlaylists, sortMode, effectiveRefreshKey) {
         val base = allPlaylists.filter { it.id != PlaylistStore.FAVORITES_ID }
         if (sortMode == 0) {
             base.sortedWith(compareByDescending<Playlist> { store.playlistCreatedAt(it.id) }.thenByDescending { it.id })
@@ -244,18 +250,10 @@ fun PlaylistsScreen(
                 }
             }
             result.onSuccess { count ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.playlist_import_success, count, playlistName),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                AppToast.show(context, context.getString(R.string.playlist_import_success, count, playlistName), AppToast.SHORT)
                 refreshKey++
             }.onFailure { error ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.playlist_import_failed, error.message.orEmpty()),
-                    Toast.LENGTH_LONG,
-                ).show()
+                AppToast.show(context, context.getString(R.string.playlist_import_failed, error.message.orEmpty()), AppToast.LONG)
             }
         }
     }
@@ -263,7 +261,7 @@ fun PlaylistsScreen(
     fun importFromQueue() {
         val queueSongs = PlayerRepository.state.value?.queueSongs.orEmpty()
         if (queueSongs.isEmpty()) {
-            Toast.makeText(context, R.string.playlist_import_queue_empty, Toast.LENGTH_SHORT).show()
+            AppToast.show(context, R.string.playlist_import_queue_empty, AppToast.SHORT)
             return
         }
         scope.launch {
@@ -279,18 +277,10 @@ fun PlaylistsScreen(
                 }
             }
             result.onSuccess { (name, count) ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.playlist_import_queue_success, count, name),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                AppToast.show(context, context.getString(R.string.playlist_import_queue_success, count, name), AppToast.SHORT)
                 refreshKey++
             }.onFailure { error ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.playlist_import_failed, error.message.orEmpty()),
-                    Toast.LENGTH_LONG,
-                ).show()
+                AppToast.show(context, context.getString(R.string.playlist_import_failed, error.message.orEmpty()), AppToast.LONG)
             }
         }
     }
@@ -299,7 +289,7 @@ fun PlaylistsScreen(
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
         if (text.isBlank()) {
-            Toast.makeText(context, R.string.playlist_import_empty_clipboard, Toast.LENGTH_SHORT).show()
+            AppToast.show(context, R.string.playlist_import_empty_clipboard, AppToast.SHORT)
             return
         }
         scope.launch {
@@ -313,11 +303,7 @@ fun PlaylistsScreen(
             }
             result.onSuccess { (tracks, name) -> finishImport(tracks, name) }
                 .onFailure { error ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.playlist_import_failed, error.message.orEmpty()),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    AppToast.show(context, context.getString(R.string.playlist_import_failed, error.message.orEmpty()), AppToast.LONG)
                 }
         }
     }
@@ -350,11 +336,7 @@ fun PlaylistsScreen(
             }
             result.onSuccess { (tracks, name) -> finishImport(tracks, name) }
                 .onFailure { error ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.playlist_import_failed, error.message.orEmpty()),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    AppToast.show(context, context.getString(R.string.playlist_import_failed, error.message.orEmpty()), AppToast.LONG)
                 }
         }
     }
@@ -378,7 +360,7 @@ fun PlaylistsScreen(
     fun runPlatformImport(option: PlatformImportOption) {
         val value = platformInput.trim()
         if (value.isBlank()) {
-            Toast.makeText(context, R.string.playlist_import_url_empty, Toast.LENGTH_SHORT).show()
+            AppToast.show(context, R.string.playlist_import_url_empty, AppToast.SHORT)
             return
         }
         platformImporting = true
@@ -416,18 +398,10 @@ fun PlaylistsScreen(
             result.onSuccess { (count, name, title) ->
                 showPlatformImport = false
                 platformInput = ""
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.playlist_import_platform_result, title, count, name),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                AppToast.show(context, context.getString(R.string.playlist_import_platform_result, title, count, name), AppToast.SHORT)
                 refreshKey++
             }.onFailure { error ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.playlist_import_failed, error.message.orEmpty()),
-                    Toast.LENGTH_LONG,
-                ).show()
+                AppToast.show(context, context.getString(R.string.playlist_import_failed, error.message.orEmpty()), AppToast.LONG)
             }
         }
     }
@@ -443,8 +417,12 @@ fun PlaylistsScreen(
             onBack = { detailId = null },
             onPlayAll = onPlayAll,
             onPlayOne = onPlayOne,
-            onSongMoreClick = onSongMoreClick,
+            onSongMoreClick = { song ->
+                if (onSongMoreInPlaylist != null) onSongMoreInPlaylist(song, currentDetail.id)
+                else onSongMoreClick(song)
+            },
             onBatchOperate = onBatchOperate,
+            refreshKey = effectiveRefreshKey,
         )
     } else {
         Box(modifier = Modifier.fillMaxSize()) {

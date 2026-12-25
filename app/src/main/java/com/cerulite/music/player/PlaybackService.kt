@@ -72,7 +72,7 @@ class PlaybackService : MediaSessionService() {
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                 .setEventListener(object : CacheDataSource.EventListener {
                     override fun onCachedBytesRead(cacheSizeBytes: Long, cachedBytesRead: Long) {
-                        AppLogger.verbose(
+                        AppLogger.debug(
                             this@PlaybackService,
                             "PlaybackCache",
                             "来源=缓存 bytes=$cachedBytesRead cacheSize=$cacheSizeBytes",
@@ -80,7 +80,7 @@ class PlaybackService : MediaSessionService() {
                     }
 
                     override fun onCacheIgnored(reason: Int) {
-                        AppLogger.verbose(
+                        AppLogger.debug(
                             this@PlaybackService,
                             "PlaybackCache",
                             "来源=缓存未使用 reason=$reason",
@@ -137,7 +137,7 @@ class PlaybackService : MediaSessionService() {
             // 「边听边缓存」关闭时不读取也不写入落盘缓存。
             if (PlayerSettings.isPlaybackCacheEnabled(this)) {
                 V3AudioCache.cachedUri(this, cacheKey)?.let { localUri ->
-                    AppLogger.verbose(this, "V3AudioCache", "缓存命中 song=${song.title} key=$cacheKey")
+                    AppLogger.debug(this, "V3AudioCache", "缓存命中 song=${song.title} key=$cacheKey")
                     return spec.buildUpon().setUri(localUri).build()
                 }
             }
@@ -158,7 +158,7 @@ class PlaybackService : MediaSessionService() {
                     PlaybackTraceStore.target(trace, song.providerId, song.pluginId, resolved.quality)
                     PlaybackTraceStore.status(trace, PlaybackTraceStore.Status.READY, System.currentTimeMillis() - traceStart)
                 }
-                AppLogger.verbose(
+                AppLogger.debug(
                     this, "NextSongPreload",
                     "解析完成 song=${song.title} quality=${resolved.quality} preload=$isPreload",
                 )
@@ -168,7 +168,7 @@ class PlaybackService : MediaSessionService() {
                     val audioPath = android.net.Uri.parse(resolvedUri).path
                     if (!audioPath.isNullOrBlank()) V3AudioCache.registerPath(audioPath, cacheKey)
                 }
-                AppLogger.verbose(
+                AppLogger.debug(
                     this, "V3AudioCache",
                     "解析完成登记 path→key key=$cacheKey uri=${resolvedUri.take(120)}",
                 )
@@ -198,7 +198,7 @@ class PlaybackService : MediaSessionService() {
         val hitAtPosition = spans.any { span ->
             span.isCached && spec.position >= span.position && spec.position < span.position + span.length
         }
-        AppLogger.verbose(
+        AppLogger.debug(
             this,
             "PlaybackCache",
             "打开 key=$key 本次位置=${if (hitAtPosition) "命中缓存" else "需上游"} " +
@@ -340,7 +340,7 @@ class PlaybackService : MediaSessionService() {
             val read = delegate.read(buffer, offset, length)
             if (read > 0 && !logged) {
                 logged = true
-                AppLogger.verbose(service, "PlaybackCache", "来源=上游 uri=${delegate.uri}")
+                AppLogger.debug(service, "PlaybackCache", "来源=上游 uri=${delegate.uri}")
             }
             return read
         }
@@ -389,12 +389,12 @@ class PlaybackService : MediaSessionService() {
                     if (read <= 0) break
                     total += read
                 }
-                AppLogger.verbose(
+                AppLogger.debug(
                     context, "NextSongPreload",
                     "预读完成 song=${song.title} bytes=$total",
                 )
             } catch (e: Exception) {
-                AppLogger.verbose(
+                AppLogger.debug(
                     context, "NextSongPreload",
                     "预读失败（不影响播放） song=${song.title}: ${e.message}",
                 )

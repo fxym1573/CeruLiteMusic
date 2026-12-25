@@ -1,6 +1,7 @@
 package com.cerulite.music.data.plugin.v3
 
-import android.util.Log
+import com.cerulite.music.util.AppLogger
+
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -45,7 +46,7 @@ object V3ProviderRegistry {
     ): Map<String, V3TrackPage> {
         val pages = maxPages.coerceIn(1, 100)
         val searchStart = System.currentTimeMillis()
-        Log.w("V3ProviderRegistry", "searchAll START plugin=$pluginId q=$query providers=${providerIds.size} pages=$pages")
+        AppLogger.warn("V3ProviderRegistry", "searchAll START plugin=$pluginId q=$query providers=${providerIds.size} pages=$pages")
         // 聚合平台传入的是全部真实 providerId。必须并发搜索，否则 7 个平台逐个串行
         // （每个约 1s）会累积成 7~8s，远慢于服务端并发聚合。
         // 每个 provider 用独立协程，内部翻页仍串行；结果按 providerIds 原顺序归并。
@@ -67,20 +68,20 @@ object V3ProviderRegistry {
                             if (page.items.isEmpty() || page.nextCursor.isNullOrBlank()) break
                             cursor = page.nextCursor
                         }
-                        Log.w("V3ProviderRegistry", "searchAll provider=$providerId cost=${System.currentTimeMillis() - providerStart}ms pages=$pages items=${items.size}")
+                        AppLogger.warn("V3ProviderRegistry", "searchAll provider=$providerId cost=${System.currentTimeMillis() - providerStart}ms pages=$pages items=${items.size}")
                         providerId to V3TrackPage(
                             items = items,
                             nextCursor = nextCursor,
                             totalEstimate = totalEstimate,
                         )
                     } catch (e: Exception) {
-                        Log.e("V3ProviderRegistry", "provider $providerId 搜索失败 cost=${System.currentTimeMillis() - providerStart}ms", e)
+                        AppLogger.error("V3ProviderRegistry", "provider $providerId 搜索失败 cost=${System.currentTimeMillis() - providerStart}ms", e)
                         null
                     }
                 }
             }.awaitAll()
         }
-        Log.w("V3ProviderRegistry", "searchAll DONE cost=${System.currentTimeMillis() - searchStart}ms")
+        AppLogger.warn("V3ProviderRegistry", "searchAll DONE cost=${System.currentTimeMillis() - searchStart}ms")
         val result = linkedMapOf<String, V3TrackPage>()
         pairs.forEach { pair -> if (pair != null) result[pair.first] = pair.second }
         return result
@@ -116,11 +117,11 @@ object V3ProviderRegistry {
             }
         }
         if (cek != null) {
-            Log.i("V3ProviderRegistry", "汽水 CENC 密钥已补回 url=${media.url.take(100)}")
+            AppLogger.info("V3ProviderRegistry", "汽水 CENC 密钥已补回 url=${media.url.take(100)}")
             return media.copy(decryptKey = cek, decryptFormat = "cenc")
         }
         if (isCenc && media.decryptKey.isBlank()) {
-            Log.w("V3ProviderRegistry", "汽水 CENC 缺少 cek，流无法正常解密 url=${media.url.take(100)}")
+            AppLogger.warn("V3ProviderRegistry", "汽水 CENC 缺少 cek，流无法正常解密 url=${media.url.take(100)}")
         }
         return media
     }

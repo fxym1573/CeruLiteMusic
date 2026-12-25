@@ -339,6 +339,8 @@
     <string name="quality_params">参数</string>
     <string name="quality_read_from">读取来源</string>
     <string name="unknown_error">未知错误</string>
+    <string name="download_started">开始下载</string>
+    <string name="download_started_hint">点击可查看下载进度 &gt;</string>
     <string name="download_cancelled">已取消下载</string>
     <string name="download_failed">下载失败：%1$s</string>
     <string name="download_success">已下载：%1$s</string>

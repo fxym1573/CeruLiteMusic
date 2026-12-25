@@ -1,5 +1,7 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +46,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.widget.Toast
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +91,8 @@ fun PlaylistDetailScreen(
     onPlayOne: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
     onBatchOperate: (List<Song>) -> Unit = {},
+    /** 外部歌单内容变更后递增，用于重新读取本地歌单歌曲列表。 */
+    refreshKey: Int = 0,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -151,7 +154,7 @@ fun PlaylistDetailScreen(
         )
     }
 
-    LaunchedEffect(pluginId, providerId, playlistId, isRank, localPlaylistId, fallbackTitle, fallbackCover) {
+    LaunchedEffect(pluginId, providerId, playlistId, isRank, localPlaylistId, fallbackTitle, fallbackCover, refreshKey) {
         loading = true
         hiddenDuplicateIds = emptySet()
         showSearch = false
@@ -233,6 +236,7 @@ fun PlaylistDetailScreen(
                                 Icon(AppIcons.Delete, contentDescription = "删除歌单", tint = Brand)
                             }
                         }
+                        Spacer(Modifier.width(14.dp))
                     }
                     Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.35f)) {
                         IconButton(onClick = { showPlaylistMenu = true }) {
@@ -269,7 +273,7 @@ fun PlaylistDetailScreen(
                         },
                         enabled = displayTracks.isNotEmpty(),
                         onPlayAll = {
-                            com.cerulite.music.util.AppLogger.verbose(
+                            com.cerulite.music.util.AppLogger.debug(
                                 context,
                                 "PlaylistDetailScreen",
                                 "点击播放全部 tracks=${displayTracks.size} first=${displayTracks.firstOrNull()?.title} detailTracks=${detail?.tracks?.size}",
@@ -551,7 +555,7 @@ fun PlaylistDetailScreen(
                                             }
                                         }
                                         localPlaylists = store.playlists()
-                                        Toast.makeText(context, "已加入《${target.name}》 ${tracks.size} 首", Toast.LENGTH_SHORT).show()
+                                        AppToast.show(context, "已加入《${target.name}》 ${tracks.size} 首", AppToast.SHORT)
                                     }
                                     showAddAllDialog = false
                                 },
@@ -607,7 +611,7 @@ fun PlaylistDetailScreen(
                         withContext(Dispatchers.IO) {
                             detail = loadDetail()
                         }
-                        Toast.makeText(context, "已重新加载歌单", Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, "已重新加载歌单", AppToast.SHORT)
                     }
                     showNoCoverDialog = false
                 }) { Text("重新加载", color = Color(0xFF03DE6D)) }
@@ -649,7 +653,7 @@ fun PlaylistDetailScreen(
                 CapsuleTextButton(onClick = {
                     if (duplicateSongs.isNotEmpty()) {
                         hiddenDuplicateIds = hiddenDuplicateIds + duplicateSongs.map { it.id }.toSet()
-                        Toast.makeText(context, "已隐藏 ${duplicateSongs.size} 首重复歌曲", Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, "已隐藏 ${duplicateSongs.size} 首重复歌曲", AppToast.SHORT)
                     }
                     showDuplicateDialog = false
                 }) { Text(if (duplicateSongs.isEmpty()) "知道了" else "移除重复项", color = Color(0xFF03DE6D)) }

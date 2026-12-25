@@ -537,7 +537,7 @@ object JsPluginRuntime {
 
         @JavascriptInterface
         fun log(message: String?) {
-            message?.let { AppLogger.verbose(context.applicationContext, TAG, it) }
+            message?.let { AppLogger.debug(context.applicationContext, TAG, it) }
         }
 
         /** 兼容旧插件的简单 GET：返回响应体字符串。 */

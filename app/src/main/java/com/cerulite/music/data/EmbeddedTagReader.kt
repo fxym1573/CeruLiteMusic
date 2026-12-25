@@ -80,7 +80,7 @@ object EmbeddedTagReader {
     private fun parseHead(context: Context, bytes: ByteArray): EmbeddedTags {
         val tags = bytes.inputStream().use { parse(it) }
         val lyrics = tags.lyrics?.takeIf { it.isNotBlank() } ?: scanRawVorbisLyrics(bytes)
-        AppLogger.verbose(
+        AppLogger.debug(
             context,
             TAG,
             "解析内嵌标签：strict=${tags.lyrics?.length ?: -1} fallback=${lyrics?.length ?: -1}",

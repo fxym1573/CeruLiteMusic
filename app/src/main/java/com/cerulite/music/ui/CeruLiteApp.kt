@@ -1,6 +1,5 @@
 package com.cerulite.music.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +52,7 @@ import com.cerulite.music.R
 import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.PlayerSettings
+import com.cerulite.music.data.PlaylistStore
 import com.cerulite.music.data.QualityLabel
 import com.cerulite.music.data.PluginRankBoard
 import com.cerulite.music.data.Song
@@ -72,6 +72,8 @@ import com.cerulite.music.ui.components.SongListItemActionsDialog
 import com.cerulite.music.ui.components.rememberSongs
 import com.cerulite.music.ui.screens.*
 import com.cerulite.music.ui.theme.AppTheme
+import com.cerulite.music.util.AppToast
+import com.cerulite.music.util.ToastAction
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -129,6 +131,13 @@ fun CeruLiteApp() {
     var showCommunity by remember { mutableStateOf(false) }
     var pendingPlaylistId by remember { mutableStateOf<Long?>(null) }
     var actionSong by remember { mutableStateOf<Song?>(null) }
+    // 仅「歌单」页自建歌单详情内点更多时非空；用于显示「从歌单移除」并定位目标歌单
+    var actionSongPlaylistId by remember { mutableStateOf<Long?>(null) }
+    var playlistRefreshTick by remember { mutableIntStateOf(0) }
+    fun openSongActions(song: Song, playlistId: Long? = null) {
+        actionSong = song
+        actionSongPlaylistId = playlistId
+    }
     var editingSongInfo by remember { mutableStateOf<Song?>(null) }
     var pendingDownloadMismatch by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
     var downloadMismatchContinuation by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
@@ -137,6 +146,19 @@ fun CeruLiteApp() {
     val allSongsForSelection = rememberSongs()
     val playerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+
+    DisposableEffect(Unit) {
+        val handler: (ToastAction) -> Unit = { action ->
+            when (action) {
+                ToastAction.OPEN_DOWNLOADS -> {
+                    showPlayer = false
+                    showDownloadManager = true
+                }
+            }
+        }
+        AppToast.registerActionHandler(handler)
+        onDispose { AppToast.unregisterActionHandler(handler) }
+    }
 
     LaunchedEffect(Unit) {
         V3RuntimeState.pluginUpdateRequests.collect { request ->
@@ -152,7 +174,7 @@ fun CeruLiteApp() {
     )
 
     val playAll: (List<Song>, Int) -> Unit = { songs, index ->
-        com.cerulite.music.util.AppLogger.verbose(
+        com.cerulite.music.util.AppLogger.debug(
             appContext,
             "CeruLiteApp",
             "播放全部入口 songs=${songs.size} index=$index first=${songs.firstOrNull()?.title}",
@@ -161,7 +183,7 @@ fun CeruLiteApp() {
         showPlayer = true
     }
     val playOne: (Song) -> Unit = { song ->
-        com.cerulite.music.util.AppLogger.verbose(
+        com.cerulite.music.util.AppLogger.debug(
             appContext,
             "CeruLiteApp",
             "单曲播放入口 id=${song.id} title=${song.title}",
@@ -243,7 +265,7 @@ fun CeruLiteApp() {
                     onBack = { playlistTarget = null },
                     onPlayAll = { songs, index -> playAll(songs, index) },
                     onPlayOne = playOne,
-                    onSongMoreClick = { actionSong = it },
+                    onSongMoreClick = { openSongActions(it) },
                     onBatchOperate = { songs ->
                         selectionSongs = songs
                         selectionAllowFileActions = false
@@ -268,7 +290,7 @@ fun CeruLiteApp() {
                         showSearch = false
                         playOne(song)
                     },
-                    onSongMoreClick = { actionSong = it },
+                    onSongMoreClick = { openSongActions(it) },
                     initialPlatformId = searchPlatformId,
                 )
             } else if (showDownloadManager) {
@@ -320,7 +342,7 @@ fun CeruLiteApp() {
                         showLocalSearch = false
                         playOne(song)
                     },
-                    onSongMoreClick = { actionSong = it },
+                    onSongMoreClick = { openSongActions(it) },
                 )
             } else if (showCommunity) {
                 CommunityScreen(
@@ -336,14 +358,14 @@ fun CeruLiteApp() {
                     onBack = { showHistory = false },
                     onPlayAll = { songs, index -> playAll(songs, index) },
                     onPlayOne = playOne,
-                    onSongMoreClick = { actionSong = it },
+                    onSongMoreClick = { openSongActions(it) },
                 )
             } else if (showFavorites) {
                 FavoritesScreen(
                     onBack = { showFavorites = false },
                     onPlayAll = { songs, index -> playAll(songs, index) },
                     onPlayOne = playOne,
-                    onSongMoreClick = { actionSong = it },
+                    onSongMoreClick = { openSongActions(it) },
                     onOpenPlaylist = { openPlaylist(it) },
                 )
             } else if (showSelection) {
@@ -382,7 +404,7 @@ fun CeruLiteApp() {
                         },
                         onPlayAll = playAll,
                         onPlayOne = playOne,
-                        onSongMoreClick = { actionSong = it },
+                        onSongMoreClick = { openSongActions(it) },
                         onHistoryClick = { showHistory = true },
                         onOpenSourceConfig = { showSourceConfig = true },
                     )
@@ -391,7 +413,9 @@ fun CeruLiteApp() {
                         onPlaylistOpened = { pendingPlaylistId = null },
                         onPlayAll = playAll,
                         onPlayOne = playOne,
-                        onSongMoreClick = { actionSong = it },
+                        onSongMoreClick = { openSongActions(it) },
+                        onSongMoreInPlaylist = { song, playlistId -> openSongActions(song, playlistId) },
+                        extraRefreshKey = playlistRefreshTick,
                         onBatchOperate = { songs ->
                             selectionSongs = songs
                             selectionAllowFileActions = true
@@ -401,7 +425,7 @@ fun CeruLiteApp() {
                     2 -> LibraryScreen(
                         onPlayAll = playAll,
                         onPlayOne = playOne,
-                        onSongMoreClick = { actionSong = it },
+                        onSongMoreClick = { openSongActions(it) },
                         onScanSettingsClick = { showScanSettings = true },
                         onSearchClick = { showLocalSearch = true },
                         onSelectionClick = {
@@ -452,9 +476,9 @@ fun CeruLiteApp() {
         val path = result.path ?: result.uri?.let { FileAccess.uriToPath(appContext, it) }
         if (path != null) {
             PlayerSettings.setPlaybackCachePath(appContext, path)
-            Toast.makeText(appContext, "缓存目录已选择，重启后生效", Toast.LENGTH_SHORT).show()
+            AppToast.show(appContext, "缓存目录已选择，重启后生效", AppToast.SHORT)
         } else {
-            Toast.makeText(appContext, "无法识别所选目录", Toast.LENGTH_SHORT).show()
+            AppToast.show(appContext, "无法识别所选目录", AppToast.SHORT)
         }
     }
 
@@ -540,8 +564,21 @@ fun CeruLiteApp() {
 
     SongListItemActionsDialog(
         song = actionSong,
-        onDismiss = { actionSong = null },
+        onDismiss = {
+            actionSong = null
+            actionSongPlaylistId = null
+        },
         onOpenSongInfo = { editingSongInfo = it },
+        onRemoveFromPlaylist = actionSongPlaylistId?.let { playlistId ->
+            {
+                val target = actionSong
+                if (target != null) {
+                    PlaylistStore(appContext).remove(playlistId, target.id)
+                    playlistRefreshTick++
+                    AppToast.show(appContext, "已从歌单移除", AppToast.SHORT)
+                }
+            }
+        },
         onDownloadFormatMismatch = { requested, actual, kbps ->
             val deferred = CompletableDeferred<Boolean>()
             withContext(Dispatchers.Main) {
@@ -628,7 +665,7 @@ fun CeruLiteApp() {
                     )
                     pluginUpdating = false
                     pendingPluginUpdate = null
-                    Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+                    AppToast.show(appContext, message, AppToast.LONG)
                 }
             },
         )

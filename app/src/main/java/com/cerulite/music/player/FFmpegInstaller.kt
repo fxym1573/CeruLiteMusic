@@ -40,7 +40,7 @@ object FFmpegInstaller {
                 .start()
             val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val code = process.waitFor()
-            AppLogger.verbose(context, TAG, "version exit=$code output=${output.lineSequence().take(2).joinToString(" | ")}")
+            AppLogger.debug(context, TAG, "version exit=$code output=${output.lineSequence().take(2).joinToString(" | ")}")
             val regex = Regex("ffmpeg version\\s+([^\\s]+)", RegexOption.IGNORE_CASE)
             regex.find(output)?.groupValues?.get(1)
                 ?.trim()
@@ -88,7 +88,7 @@ object FFmpegInstaller {
                 return@withContext false
             }
             onProgress(100)
-            AppLogger.verbose(context, TAG, "安装完成 version=$VERSION abi=$abi path=${installed.absolutePath}")
+            AppLogger.debug(context, TAG, "安装完成 version=$VERSION abi=$abi path=${installed.absolutePath}")
             true
         } catch (e: Exception) {
             AppLogger.error(context, TAG, "安装失败 abi=$abi", e)

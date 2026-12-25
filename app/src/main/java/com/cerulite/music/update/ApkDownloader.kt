@@ -96,10 +96,10 @@ object ApkDownloader {
                     AppLogger.error(context.applicationContext, TAG, "SHA-256 校验失败: expected=$expected actual=$actual")
                     throw IOException("APK 校验失败，与官方 SHA-256 不一致")
                 }
-                AppLogger.verbose(context.applicationContext, TAG, "SHA-256 校验通过: $actual")
+                AppLogger.debug(context.applicationContext, TAG, "SHA-256 校验通过: $actual")
             }
             finishTarget(context, target)
-            AppLogger.verbose(context.applicationContext, TAG, "downloaded $name -> ${target.uri}")
+            AppLogger.debug(context.applicationContext, TAG, "downloaded $name -> ${target.uri}")
             target.uri
         } catch (e: CancellationException) {
             discardTarget(context, target)
@@ -158,7 +158,7 @@ object ApkDownloader {
                 File(dir, target.uri.lastPathSegment ?: "cerulite-update.apk").delete()
             }
         } catch (e: Exception) {
-            AppLogger.verbose(context.applicationContext, TAG, "failed to discard partial download: ${e.message}")
+            AppLogger.debug(context.applicationContext, TAG, "failed to discard partial download: ${e.message}")
         }
     }
 
@@ -217,7 +217,7 @@ object ApkDownloader {
         if (target.isEmpty() || !target.first().isDigit() || UpdateChecker.isNewer(target, current)) return
         runCatching { Uri.parse(uriString) }.getOrNull()?.let { deleteApk(context, it) }
         p.edit().remove(KEY_PENDING_URI).remove(KEY_PENDING_VERSION).apply()
-        AppLogger.verbose(context.applicationContext, TAG, "cleaned installed apk for v$current")
+        AppLogger.debug(context.applicationContext, TAG, "cleaned installed apk for v$current")
     }
 
     private fun legacyUpdateDir(): File =

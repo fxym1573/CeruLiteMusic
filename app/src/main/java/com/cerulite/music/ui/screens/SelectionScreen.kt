@@ -1,11 +1,12 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,7 +65,7 @@ fun SelectionScreen(
     }
 
     fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        AppToast.show(context, message, AppToast.SHORT)
     }
 
     fun collectFavorites() {

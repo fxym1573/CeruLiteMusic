@@ -24,11 +24,13 @@ import com.cerulite.music.player.DesktopLyricsService
 import com.cerulite.music.player.PlaybackService
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.CeruLiteApp
+import com.cerulite.music.ui.components.AppToastOverlay
 import com.cerulite.music.ui.screens.SplashScreen
 import com.cerulite.music.ui.theme.CeruLiteTheme
 import com.cerulite.music.update.ApkDownloader
 import com.cerulite.music.update.MirrorHubSource
 import com.cerulite.music.util.AppLogger
+import com.cerulite.music.util.AppToast
 import kotlinx.coroutines.runBlocking
 
 class MainActivity : AppCompatActivity() {
@@ -51,6 +53,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppToast.attach(this)
+        AppLogger.attach(applicationContext)
         PrivateTemplateSource.initialize(applicationContext)
         BackupManager.repairStringSetPrefs(applicationContext)
         // 先恢复上次扫描的本地歌曲与音质缓存，冷启动即可直接显示完整列表与音质图标，随后后台刷新。
@@ -60,7 +64,7 @@ class MainActivity : AppCompatActivity() {
         Thread { runCatching { ApkDownloader.cleanupAfterInstall(applicationContext) } }.start()
         // 后台预热 MirrorHub 节点清单（带 6 小时缓存），避免用户点「立即更新」时同步等清单拉取。
         Thread { runBlocking { runCatching { MirrorHubSource.load(applicationContext) } } }.start()
-        AppLogger.verbose(this, "MainActivity", "应用启动")
+        AppLogger.info(this, "MainActivity", "应用启动")
         // 尽早发起播放服务异步连接，避免用户进入歌单点播放时控制器尚未就绪。
         PlayerRepository.connect(applicationContext)
         // 已开启桌面歌词时随应用启动立即拉起悬浮窗，无需等用户进入「更多设置」页才启动。
@@ -72,7 +76,7 @@ class MainActivity : AppCompatActivity() {
         val showSplash = !splashShownInProcess && !serviceRunning && savedInstanceState == null
         splashShownInProcess = true
         if (!showSplash) {
-            AppLogger.verbose(this, "MainActivity", "跳过启动加载页（进程内恢复），服务运行中=$serviceRunning")
+            AppLogger.debug(this, "MainActivity", "跳过启动加载页（进程内恢复），服务运行中=$serviceRunning")
         }
         setContent {
             val appStyle by AppStyleStore.state(this).collectAsState()
@@ -83,6 +87,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     CeruLiteApp()
                 }
+                AppToastOverlay()
             }
         }
         requestPermissions()
@@ -90,16 +95,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        AppToast.attach(this)
         PlayerRepository.connect(this)
         DesktopLyricsService.setAppForeground(true)
     }
 
     override fun onStop() {
+        AppToast.detach(this)
         DesktopLyricsService.setAppForeground(false)
         super.onStop()
     }
 
     override fun onDestroy() {
+        AppToast.detach(this)
         // 配置变更时 Activity 会立即重建，保持播放服务连接不断开，避免界面状态空窗。
         if (!isChangingConfigurations) {
             PlayerRepository.disconnect()

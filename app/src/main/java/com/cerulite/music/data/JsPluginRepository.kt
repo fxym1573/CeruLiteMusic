@@ -484,7 +484,7 @@ object JsPluginRepository {
                     runCatching {
                         V3ActionRegistry.invoke(plugin.id, "track.quality-sizes", input)
                     }.onFailure {
-                        android.util.Log.w(
+                        AppLogger.warn(
                             "QualitySizeProbe",
                             "track.quality-sizes 调用失败 song=${song.title}",
                             it,
@@ -496,7 +496,7 @@ object JsPluginRepository {
                     // 汽水等音源：插件不提供 track.quality-sizes 且搜索结果不带 sizeBytes。
                     // 退而按各档位 resolve 返回的 stream.contentLength 补出大小，分批并发避免限流。
                     val qualities = song.availableQualities.map { it.value }.distinct()
-                    android.util.Log.i(
+                    AppLogger.info(
                         "QualitySizeProbe",
                         "V3 兜底补查 song=${song.title} provider=${song.providerId} plugin=${plugin.id} qualities=$qualities",
                     )
@@ -509,7 +509,7 @@ object JsPluginRepository {
                                     runCatching {
                                         V3ProviderRegistry.resolve(plugin.id, song.providerId, ref, quality)
                                     }.onFailure {
-                                        android.util.Log.w(
+                                        AppLogger.warn(
                                             "QualitySizeProbe",
                                             "resolve 异常 $quality song=${song.title}",
                                             it,
@@ -518,7 +518,7 @@ object JsPluginRepository {
                                 }
                             }.awaitAll().forEachIndexed { index, media ->
                                 val bytes = media?.contentLength ?: 0L
-                                android.util.Log.i(
+                                AppLogger.info(
                                     "QualitySizeProbe",
                                     "resolve ${batch[index]} ok=${media?.ok} bytes=$bytes failure=${media?.failure?.message}",
                                 )
@@ -531,7 +531,7 @@ object JsPluginRepository {
                             }
                         }
                     }
-                    android.util.Log.i("QualitySizeProbe", "V3 兜底补查结果 count=${sizes.size}")
+                    AppLogger.info("QualitySizeProbe", "V3 兜底补查结果 count=${sizes.size}")
                     return sizes
                 }
                 val labelsObj = root.optJSONObject("sizeLabels") ?: JSONObject()
@@ -561,8 +561,8 @@ object JsPluginRepository {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w("QualitySizeProbe", "音质大小补查异常 song=${song.title}", e)
-                AppLogger.verbose(context, "JsPluginRepository", "音质大小补查失败: ${song.title}")
+                AppLogger.warn("QualitySizeProbe", "音质大小补查异常 song=${song.title}", e)
+                AppLogger.warn(context, "JsPluginRepository", "音质大小补查失败: ${song.title}")
                 emptyMap()
             }
         }
@@ -960,7 +960,7 @@ object JsPluginRepository {
                 AppLogger.error(context.applicationContext, TAG, "v2/v3 manifest 解析失败：${e.message}", e)
                 throw IllegalStateException("音源 manifest 解析失败：${e.message}", e)
             }
-            AppLogger.verbose(context.applicationContext, TAG, "v3 descriptor 不适用，按旧插件解析：${e.message}")
+            AppLogger.debug(context.applicationContext, TAG, "v3 descriptor 不适用，按旧插件解析：${e.message}")
             null
         } else null
         val manifest = descriptor?.let {
@@ -1014,13 +1014,13 @@ object JsPluginRepository {
         }
         save(context, all(context).filterNot { it.id == id } + plugin)
         if (descriptor != null) {
-            AppLogger.verbose(
+            AppLogger.info(
                 context,
                 TAG,
                 "导入 v3 插件 ${plugin.name} v${plugin.version}，providers=${descriptor.providerIds.joinToString()}，类型=${sourceType.name}",
             )
         } else {
-            AppLogger.verbose(context, TAG, "导入 JS 插件 ${plugin.name} v${plugin.version}，类型=${sourceType.name}")
+            AppLogger.info(context, TAG, "导入 JS 插件 ${plugin.name} v${plugin.version}，类型=${sourceType.name}")
         }
         return plugin
     }
@@ -1077,7 +1077,7 @@ object JsPluginRepository {
             }
             version.takeIf { it.isNotBlank() }
         } catch (e: Exception) {
-            AppLogger.verbose(context.applicationContext, TAG, "解析远程音源版本失败：${e.message}")
+            AppLogger.warn(context.applicationContext, TAG, "解析远程音源版本失败：${e.message}")
             null
         }
     }
@@ -1120,7 +1120,7 @@ object JsPluginRepository {
                 val code = withContext(Dispatchers.IO) { downloadText(pluginUrl) }
                 val plugin = importCode(context, code, origin, sourceType)
                 imported += plugin
-                AppLogger.verbose(context, TAG, "订阅导入成功：${plugin.name} ($pluginUrl)")
+                AppLogger.info(context, TAG, "订阅导入成功：${plugin.name} ($pluginUrl)")
             } catch (e: Exception) {
                 AppLogger.error(context.applicationContext, TAG, "订阅导入失败：$pluginUrl", e)
             }
@@ -1161,7 +1161,7 @@ object JsPluginRepository {
                 sources += "mf_$i"
                 labels += label
                 item.optString("version").takeIf { it.isNotBlank() }?.let { version = it }
-                AppLogger.verbose(context, TAG, "MusicFree 聚合成员导入：$label ($fileName)")
+                AppLogger.debug(context, TAG, "MusicFree 聚合成员导入：$label ($fileName)")
             } catch (e: Exception) {
                 AppLogger.error(context.applicationContext, TAG, "MusicFree 聚合成员下载失败：$pluginUrl", e)
             }
@@ -1183,7 +1183,7 @@ object JsPluginRepository {
             aggregateMembers = memberFiles,
         )
         save(context, all(context).filterNot { it.id == bundleId } + plugin)
-        AppLogger.verbose(context, TAG, "MusicFree 聚合插件导入完成：${plugin.name}，平台数=${memberFiles.size}")
+        AppLogger.info(context, TAG, "MusicFree 聚合插件导入完成：${plugin.name}，平台数=${memberFiles.size}")
         return plugin
     }
 
@@ -1201,15 +1201,15 @@ object JsPluginRepository {
         // 导致激活从未落地、内存被反复 GC。调用方被取消不会影响这里的激活。
         return V3SandboxManager.ensureActivated(plugin.id) {
             val t0 = System.currentTimeMillis()
-            com.cerulite.music.util.AppLogger.verbose(context, "V3Timing", "activate 开始")
+            com.cerulite.music.util.AppLogger.debug(context, "V3Timing", "activate 开始")
             val code = withContext(Dispatchers.IO) {
                 File(pluginsDir(context), plugin.fileName).readText(Charsets.UTF_8)
             }
-            com.cerulite.music.util.AppLogger.verbose(context, "V3Timing", "读源码完成 +${System.currentTimeMillis() - t0}ms len=${code.length}")
+            com.cerulite.music.util.AppLogger.debug(context, "V3Timing", "读源码完成 +${System.currentTimeMillis() - t0}ms len=${code.length}")
             val descriptor = V3ArtifactReader.read(context, code)
-            com.cerulite.music.util.AppLogger.verbose(context, "V3Timing", "解析 descriptor 完成 +${System.currentTimeMillis() - t0}ms")
+            com.cerulite.music.util.AppLogger.debug(context, "V3Timing", "解析 descriptor 完成 +${System.currentTimeMillis() - t0}ms")
             val sandbox = V3SandboxManager.activate(descriptor, code)
-            com.cerulite.music.util.AppLogger.verbose(context, "V3Timing", "activate 全部完成 +${System.currentTimeMillis() - t0}ms")
+            com.cerulite.music.util.AppLogger.debug(context, "V3Timing", "activate 全部完成 +${System.currentTimeMillis() - t0}ms")
             sandbox
         }
     }
@@ -1742,7 +1742,7 @@ object JsPluginRepository {
             }
         }
         val result = deferred.await()
-        android.util.Log.i(
+        AppLogger.info(
             "QualitySizeProbe",
             "qualitySizesForSong song=${song.title} provider=${song.providerId} result=${result.map { "${it.key}=${it.value.sizeBytes}" }}",
         )
@@ -1772,7 +1772,7 @@ object JsPluginRepository {
                 val builtinLines = KuwoLyricsClient.fetchLines(context, ridFromData.ifBlank { baseRef.id })
                     .map { PluginLyricLine(it.timeMs, it.text, it.translation, it.words) }
                 if (builtinLines.isNotEmpty()) {
-                    AppLogger.verbose(
+                    AppLogger.debug(
                         context,
                         TAG,
                         "酷我内置逐字歌词 rid=$ridFromData lines=${builtinLines.size}",
@@ -1787,7 +1787,7 @@ object JsPluginRepository {
                     lyricCache[lyricKey(song)] = result
                     return result
                 }
-                AppLogger.verbose(context, TAG, "酷我内置逐字歌词不可用，回退插件: ${song.title}")
+                AppLogger.warn(context, TAG, "酷我内置逐字歌词不可用，回退插件: ${song.title}")
             }
             if (V3SandboxManager.get(plugin.id) == null) activateV3(context, plugin)
             // 通用兼容：把标题/歌手补进 ref.data，让所有 V3 插件的 tracks.lyrics
@@ -1808,7 +1808,7 @@ object JsPluginRepository {
                 val keys = mutableListOf<String>()
                 val keyIterator = providerLyrics.keys()
                 while (keyIterator.hasNext()) keys += keyIterator.next()
-                AppLogger.verbose(
+                AppLogger.debug(
                     context,
                     TAG,
                     "provider 歌词返回 provider=${song.providerId} keys=${keys.joinToString()} " +
@@ -1821,7 +1821,7 @@ object JsPluginRepository {
                     // Apple Music 等新协议 provider 不实现旧 lyrics.get action，
                     // 继续回退只会得到「未知平台：am」并触发 PlaylistSheet 反复重试。
                     if (V3ProviderRegistry.isNewProtocolProvider(song.providerId)) {
-                        AppLogger.verbose(context, TAG, "新协议 provider 无歌词，不回退旧 action：${song.providerId}")
+                        AppLogger.warn(context, TAG, "新协议 provider 无歌词，不回退旧 action：${song.providerId}")
                         return null
                     }
                     if ("lyrics.get" !in V3RuntimeState.actions(plugin.id)) return null
@@ -1844,7 +1844,7 @@ object JsPluginRepository {
                 val platform = raw.optString("platform").ifBlank { song.providerId }
                 val format = raw.optString("format")
                 val data = raw.optString("data")
-                AppLogger.verbose(context, TAG, "平台歌词解码: platform=$platform format=$format dataLen=${data.length}")
+                AppLogger.debug(context, TAG, "平台歌词解码: platform=$platform format=$format dataLen=${data.length}")
                 PlatformLyricsDecoder.decode(platform, format, data)
                     .map { PluginLyricLine(it.timeMs, it.text, it.translation, it.words) }
             }?.takeIf { it.isNotEmpty() }.orEmpty()
@@ -1926,7 +1926,7 @@ object JsPluginRepository {
             return result
         } catch (e: Exception) {
             if (isCompositionScopeException(e)) {
-                AppLogger.verbose(context, TAG, "插件 ${plugin.name} 歌词请求随界面销毁而取消，已忽略")
+                AppLogger.debug(context, TAG, "插件 ${plugin.name} 歌词请求随界面销毁而取消，已忽略")
             } else {
                 AppLogger.error(context, TAG, "插件 ${plugin.name} 获取歌词失败", e)
             }
@@ -2131,10 +2131,10 @@ object JsPluginRepository {
                     parseComments(V3ActionRegistry.invoke(plugin.id, "comments.hot", hotInput), 1)
                 }.getOrNull()
                 if (hotResult != null && hotResult.list.isNotEmpty()) {
-                    AppLogger.verbose(context, TAG, "热门评论获取成功：${hotResult.list.size} 条")
+                    AppLogger.info(context, TAG, "热门评论获取成功：${hotResult.list.size} 条")
                     return hotResult
                 }
-                AppLogger.verbose(context, TAG, "热门评论接口失败，回退到最新评论按点赞排序")
+                AppLogger.warn(context, TAG, "热门评论接口失败，回退到最新评论按点赞排序")
             }
 
             val input = JSONObject(baseInput.toString()).put("page", page)
@@ -2200,7 +2200,7 @@ object JsPluginRepository {
         error: Exception,
     ) {
         if (isCompositionScopeException(error)) {
-            AppLogger.verbose(context, TAG, "插件 $pluginName $action 随界面销毁而取消，已忽略")
+            AppLogger.debug(context, TAG, "插件 $pluginName $action 随界面销毁而取消，已忽略")
         } else {
             AppLogger.error(context, TAG, "插件 $pluginName $action", error)
         }
@@ -2394,7 +2394,7 @@ object JsPluginRepository {
         }
         val cached = searchCache[cacheKey]
         if (cached != null && System.currentTimeMillis() - cached.at < SEARCH_CACHE_TTL_MS) {
-            AppLogger.verbose(context, TAG, "搜索缓存命中 key=$cacheKey songs=${cached.songs.size}")
+            AppLogger.debug(context, TAG, "搜索缓存命中 key=$cacheKey songs=${cached.songs.size}")
             return cached.songs
         }
         val tStart = System.currentTimeMillis()
@@ -2483,7 +2483,7 @@ object JsPluginRepository {
         }
         val final = result.distinctBy { it.uri }
         val cost = System.currentTimeMillis() - tStart
-        AppLogger.verbose(context, TAG, "搜索完成 key=$cacheKey cost=${cost}ms songs=${final.size}")
+        AppLogger.info(context, TAG, "搜索完成 key=$cacheKey cost=${cost}ms songs=${final.size}")
         // 只缓存非空结果，且限制缓存总量，避免无界增长。
         if (final.isNotEmpty()) {
             if (searchCache.size > 200) searchCache.clear()

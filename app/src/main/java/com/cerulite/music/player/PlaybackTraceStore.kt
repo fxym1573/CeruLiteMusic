@@ -52,7 +52,7 @@ object PlaybackTraceStore {
         if (history.size > MAX_TRACES) history.removeAt(history.size - 1)
         publish()
         appContextRef?.let {
-            com.cerulite.music.util.AppLogger.verbose(
+            com.cerulite.music.util.AppLogger.debug(
                 it,
                 "PlaybackTraceStore",
                 "begin id=${trace.id} song=${trace.songName} source=${trace.source} history=${history.size}",

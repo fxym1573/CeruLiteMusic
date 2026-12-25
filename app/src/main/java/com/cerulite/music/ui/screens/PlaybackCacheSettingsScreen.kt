@@ -1,11 +1,12 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
-import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -157,7 +158,7 @@ fun PlaybackCacheSettingsScreen(
                             onClick = {
                                 PlayerSettings.resetPlaybackCacheDir(context)
                                 cacheDirLabel = com.cerulite.music.util.displayStoragePath(PlaybackCache.directory(context).absolutePath)
-                                Toast.makeText(context, "已重置为默认目录，重启后生效", Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, "已重置为默认目录，重启后生效", AppToast.SHORT)
                             },
                         ) {
                             Text("重置为默认", fontSize = 13.sp, color = SettingsTextSecondary)
@@ -331,10 +332,10 @@ fun PlaybackCacheSettingsScreen(
                         OutlinedButton(onClick = {
                             val gb = limitInput.toLongOrNull()?.coerceIn(1L, 1024L)
                             if (gb == null) {
-                                Toast.makeText(context, "请输入有效容量", Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, "请输入有效容量", AppToast.SHORT)
                             } else {
                                 PlayerSettings.setPlaybackCacheLimitBytes(context, gb * CACHE_GB)
-                                Toast.makeText(context, "缓存策略已保存", Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, "缓存策略已保存", AppToast.SHORT)
                                 version++
                             }
                         }) {
@@ -344,11 +345,7 @@ fun PlaybackCacheSettingsScreen(
                             scope.launch {
                                 val freed = withContext(Dispatchers.IO) { PlaybackCache.enforceLimit(context) }
                                 version++
-                                Toast.makeText(
-                                    context,
-                                    if (freed > 0L) "已清理 ${formatCacheSize(freed)} 旧缓存" else "当前缓存未超出上限",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                                AppToast.show(context, if (freed > 0L) "已清理 ${formatCacheSize(freed)} 旧缓存" else "当前缓存未超出上限", AppToast.SHORT)
                             }
                         }) {
                             Text("立即清理到上限", fontSize = 13.sp, color = TdBlu)
@@ -373,7 +370,7 @@ fun PlaybackCacheSettingsScreen(
                         withContext(Dispatchers.IO) { PlaybackCache.clear(context) }
                         clearing = false
                         version++
-                        Toast.makeText(context, "缓存清除成功", Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, "缓存清除成功", AppToast.SHORT)
                     }
                 }) {
                     Text("确定清除", color = TdDanger)
@@ -414,7 +411,7 @@ private fun openDocumentTree(context: Context, directory: File, flags: Int) {
         treeUriFromFile(directory)?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
     }
     runCatching { context.startActivity(intent) }
-        .onFailure { Toast.makeText(context, "无法打开目录", Toast.LENGTH_SHORT).show() }
+        .onFailure { AppToast.show(context, "无法打开目录", AppToast.SHORT) }
 }
 
 private fun treeUriFromFile(directory: File): Uri? {

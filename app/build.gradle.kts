@@ -3,7 +3,6 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.github.skydoves.compose.hotswan.compiler")
 }
 
 android {
@@ -129,7 +128,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("net.jthink:jaudiotagger:2.2.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("com.github.skydoves.compose.hotswan:preview:2.3.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

@@ -1,5 +1,7 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -183,7 +185,7 @@ fun ScanSettingsScreen(onBack: () -> Unit) {
             folders = ScanFoldersRepository.load(context)
             MusicRepository.scanAsync(context)
         } else {
-            android.widget.Toast.makeText(context, "无法识别所选目录", android.widget.Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "无法识别所选目录", AppToast.SHORT)
         }
     }
 }

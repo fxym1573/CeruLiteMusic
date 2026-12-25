@@ -1,7 +1,8 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -104,7 +105,7 @@ fun BackupScreen(onBack: () -> Unit) {
             result.fold(
                 onSuccess = { webdavFiles = it },
                 onFailure = {
-                    Toast.makeText(context, "读取 WebDAV 备份失败：${it.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "读取 WebDAV 备份失败：${it.message ?: "未知错误"}", AppToast.SHORT)
                 },
             )
         }
@@ -116,7 +117,7 @@ fun BackupScreen(onBack: () -> Unit) {
         val username = BackupSettings.webdavUsername(context).trim()
         val password = BackupSettings.webdavPassword(context)
         if (!WebDavClient.isConfigured(url, username, password)) {
-            Toast.makeText(context, "未配置 WebDAV，请先设置", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "未配置 WebDAV，请先设置", AppToast.SHORT)
             showWebdavDialog = true
             return
         }
@@ -127,16 +128,16 @@ fun BackupScreen(onBack: () -> Unit) {
             }
             if (!check.success) {
                 webdavBackupBusy = false
-                Toast.makeText(context, "WebDAV 连接失败（${check.detail}），请检查配置", Toast.LENGTH_LONG).show()
+                AppToast.show(context, "WebDAV 连接失败（${check.detail}），请检查配置", AppToast.LONG)
                 showWebdavDialog = true
                 return@launch
             }
             val message = uploadWebdavBackup(context).fold(
-                onSuccess = { "已备份到 WebDAV：$it" },
+                onSuccess = { "已备份到 WebDAV" },
                 onFailure = { it.message ?: "WebDAV 备份失败" },
             )
             webdavBackupBusy = false
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            AppToast.show(context, message, AppToast.LONG)
         }
     }
 
@@ -155,7 +156,7 @@ fun BackupScreen(onBack: () -> Unit) {
             replaceOnImport = false
             pendingRestore = temp
         }.onFailure {
-            Toast.makeText(context, "读取备份文件失败", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "读取备份文件失败", AppToast.SHORT)
         }
     }
 
@@ -192,7 +193,7 @@ fun BackupScreen(onBack: () -> Unit) {
                         val result = downloadWebdavBackup(context, info.file.name)
                         result.fold(
                             onSuccess = { exportBackupFile(context, it) },
-                            onFailure = { Toast.makeText(context, it.message ?: "下载失败", Toast.LENGTH_SHORT).show() },
+                            onFailure = { AppToast.show(context, it.message ?: "下载失败", AppToast.SHORT) },
                         )
                     }
                 } else {
@@ -206,7 +207,7 @@ fun BackupScreen(onBack: () -> Unit) {
                             onSuccess = { "已删除 WebDAV 备份" },
                             onFailure = { it.message ?: "删除失败" },
                         )
-                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, message, AppToast.SHORT)
                         refreshWebdav()
                     }
                 } else {
@@ -218,7 +219,7 @@ fun BackupScreen(onBack: () -> Unit) {
                     refreshWebdav()
                 } else {
                     BackupManager.changed.value = (BackupManager.changed.value ?: 0) + 1
-                    Toast.makeText(context, "已刷新备份记录", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "已刷新备份记录", AppToast.SHORT)
                 }
             },
         )
@@ -267,9 +268,9 @@ fun BackupScreen(onBack: () -> Unit) {
                     } else {
                         context.getString(R.string.backup_failed)
                     }
-                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    AppToast.show(context, message, AppToast.LONG)
                 } else {
-                    Toast.makeText(context, "备份范围已更新", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "备份范围已更新", AppToast.SHORT)
                 }
                 selectorCreateAfterConfirm = null
             },
@@ -315,7 +316,7 @@ fun BackupScreen(onBack: () -> Unit) {
                                 onSuccess = { context.getString(R.string.backup_imported, it) },
                                 onFailure = { "导入失败：${it.message ?: "未知错误"}" },
                             )
-                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            AppToast.show(context, message, AppToast.LONG)
                         }
                     } else {
                         val result = BackupManager.restore(context, target, replace)
@@ -323,7 +324,7 @@ fun BackupScreen(onBack: () -> Unit) {
                             onSuccess = { context.getString(R.string.backup_imported, it) },
                             onFailure = { "导入失败：${it.message ?: "未知错误"}" },
                         )
-                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        AppToast.show(context, message, AppToast.LONG)
                     }
                 }) { Text("确定") }
             },
@@ -966,7 +967,7 @@ private fun WebDavSettingsDialog(onDismiss: () -> Unit, onBackup: () -> Unit) {
                             val currentUsername = username.trim()
                             val currentPassword = password
                             if (!WebDavClient.isConfigured(currentUrl, currentUsername, currentPassword)) {
-                                Toast.makeText(context, "未配置", Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, "未配置", AppToast.SHORT)
                                 return@clickable
                             }
                             val wasDirty = isDirty
@@ -975,7 +976,7 @@ private fun WebDavSettingsDialog(onDismiss: () -> Unit, onBackup: () -> Unit) {
                             savedUsername = currentUsername
                             savedPassword = currentPassword
                             if (wasDirty) {
-                                Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, "已保存", AppToast.SHORT)
                             } else {
                                 onDismiss()
                                 onBackup()
@@ -1003,7 +1004,7 @@ private fun WebDavSettingsDialog(onDismiss: () -> Unit, onBackup: () -> Unit) {
                             val currentPassword = password
                             // 测试使用当前输入内容，但不隐式保存
                             if (!WebDavClient.isConfigured(currentUrl, currentUsername, currentPassword)) {
-                                Toast.makeText(context, "未配置", Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, "未配置", AppToast.SHORT)
                                 return@clickable
                             }
                             testing = true
@@ -1018,7 +1019,7 @@ private fun WebDavSettingsDialog(onDismiss: () -> Unit, onBackup: () -> Unit) {
                                 } else {
                                     "连接失败（${result.detail}）"
                                 }
-                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                AppToast.show(context, message, AppToast.LONG)
                             }
                         },
                     contentAlignment = Alignment.Center,
@@ -1077,7 +1078,7 @@ private fun exportBackupFile(context: android.content.Context, file: File) {
         }
         context.startActivity(Intent.createChooser(intent, "导出备份"))
     }.onFailure {
-        Toast.makeText(context, "导出失败：${it.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        AppToast.show(context, "导出失败：${it.message ?: "未知错误"}", AppToast.SHORT)
     }
 }
 

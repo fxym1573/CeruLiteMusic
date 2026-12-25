@@ -1,6 +1,7 @@
 package com.cerulite.music.ui.components
 
-import android.widget.Toast
+import com.cerulite.music.util.AppToast
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -95,14 +96,10 @@ fun LocalSongInfoScreen(
                 album = newAlbum.trim()
                 coverOverride = newCover
                 SongRegistry.find(currentSong.id)?.let { currentSong = it }
-                Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
+                AppToast.show(context, successMessage, AppToast.SHORT)
                 onSaved()
             }.onFailure { error ->
-                Toast.makeText(
-                    context,
-                    "保存失败：${error.message ?: "无法写入音频标签"}",
-                    Toast.LENGTH_LONG,
-                ).show()
+                AppToast.show(context, "保存失败：${error.message ?: "无法写入音频标签"}", AppToast.LONG)
             }
         }
     }
@@ -117,7 +114,7 @@ fun LocalSongInfoScreen(
                 if (bytes != null && bytes.isNotEmpty()) {
                     commit(newCover = bytes, successMessage = "已更新封面")
                 } else {
-                    Toast.makeText(context, "读取封面图片失败", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "读取封面图片失败", AppToast.SHORT)
                 }
             }
         }

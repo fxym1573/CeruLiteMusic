@@ -1,5 +1,7 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import com.cerulite.music.ui.components.DirectoryPickerChooser
 import com.cerulite.music.ui.components.PickerResult
 import com.cerulite.music.ui.components.PickerTarget
@@ -66,7 +68,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -184,14 +185,10 @@ fun SourceConfigScreen(
                 val result = importAction()
                 val msg = successMessage?.invoke(result.plugin, result.count)
                     ?: context.getString(R.string.source_plugin_installed, result.plugin.name)
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                AppToast.show(context, msg, AppToast.SHORT)
             } catch (e: Exception) {
                 AppLogger.error(context.applicationContext, logTag, logMessage, e)
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.source_plugin_import_failed, e.message.orEmpty()),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                AppToast.show(context, context.getString(R.string.source_plugin_import_failed, e.message.orEmpty()), AppToast.SHORT)
                 if (PrivateTemplateSource.isAuthRequired(e)) {
                     onAuthRequired?.invoke(PrivateTemplateSource.authMessage(e))
                 }
@@ -261,14 +258,10 @@ fun SourceConfigScreen(
                 }
                 SourceProviderStore.noteProbe(context, plugin.id, 0L)
                 probeRevision += 1
-                Toast.makeText(context, R.string.source_refresh_success, Toast.LENGTH_SHORT).show()
+                AppToast.show(context, R.string.source_refresh_success, AppToast.SHORT)
             } catch (e: Exception) {
                 AppLogger.error(context.applicationContext, "SourceConfigScreen", "刷新音源配置失败：${plugin.name}", e)
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.source_refresh_failed, e.message.orEmpty()),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                AppToast.show(context, context.getString(R.string.source_refresh_failed, e.message.orEmpty()), AppToast.SHORT)
                 if (PrivateTemplateSource.isAuthRequired(e)) {
                     pendingPrivateTemplate = PendingPrivateToken(PrivateTemplateSource.authMessage(e)) {
                         refreshPlugin(plugin)
@@ -287,11 +280,11 @@ fun SourceConfigScreen(
             if (text != null) {
                 importCode(text, context.getString(R.string.source_local_file))
             } else {
-                Toast.makeText(context, context.getString(R.string.source_read_file_failed, ""), Toast.LENGTH_SHORT).show()
+                AppToast.show(context, context.getString(R.string.source_read_file_failed, ""), AppToast.SHORT)
             }
         } catch (e: Exception) {
             AppLogger.error(context.applicationContext, "SourceConfigScreen", context.getString(R.string.source_read_file_failed, e.message.orEmpty()), e)
-            Toast.makeText(context, context.getString(R.string.source_read_file_failed, e.message.orEmpty()), Toast.LENGTH_SHORT).show()
+            AppToast.show(context, context.getString(R.string.source_read_file_failed, e.message.orEmpty()), AppToast.SHORT)
         }
     }
 
@@ -492,7 +485,7 @@ fun SourceConfigScreen(
                             onToggle = { JsPluginRepository.setEnabled(context, plugin.id, it) },
                             onRemove = {
                                 JsPluginRepository.remove(context, plugin.id)
-                                Toast.makeText(context, context.getString(R.string.source_plugin_removed), Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, context.getString(R.string.source_plugin_removed), AppToast.SHORT)
                             },
                             onDetail = { detailPlugin = plugin },
                             onRefresh = { refreshPlugin(plugin) },
@@ -529,7 +522,7 @@ fun SourceConfigScreen(
                         if (target != null) {
                             onOpenConfig(target)
                         } else {
-                            Toast.makeText(context, context.getString(R.string.source_need_plugin), Toast.LENGTH_SHORT).show()
+                            AppToast.show(context, context.getString(R.string.source_need_plugin), AppToast.SHORT)
                         }
                     },
             ) {
@@ -1100,9 +1093,9 @@ private fun SourceSettingsDialog(
                     result.failureCount > 0 -> context.getString(R.string.source_check_failed)
                     else -> context.getString(R.string.source_no_update)
                 }
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                AppToast.show(context, msg, AppToast.SHORT)
             } catch (e: Exception) {
-                Toast.makeText(context, context.getString(R.string.source_check_failed), Toast.LENGTH_SHORT).show()
+                AppToast.show(context, context.getString(R.string.source_check_failed), AppToast.SHORT)
             } finally {
                 checking = false
             }
@@ -1115,9 +1108,9 @@ private fun SourceSettingsDialog(
             try {
                 SourceUpdateSettings.applyUpdate(context, item)
                 refreshFromStore()
-                Toast.makeText(context, context.getString(R.string.source_update_success, item.name), Toast.LENGTH_SHORT).show()
+                AppToast.show(context, context.getString(R.string.source_update_success, item.name), AppToast.SHORT)
             } catch (e: Exception) {
-                Toast.makeText(context, context.getString(R.string.source_update_failed, e.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                AppToast.show(context, context.getString(R.string.source_update_failed, e.message.orEmpty()), AppToast.SHORT)
                 if (PrivateTemplateSource.isAuthRequired(e)) {
                     onAuthRequired(PrivateTemplateSource.authMessage(e)) { applyUpdate(item) }
                 }
@@ -1307,6 +1300,7 @@ private fun NetworkImportDialog(
     val colors = MaterialTheme.colorScheme
     var url by remember { mutableStateOf("") }
     var selectedType by remember { mutableIntStateOf(0) }
+    var showRiskDialog by remember { mutableStateOf(false) }
     // 选项顺序即界面顺序；每项同时携带解析类型，确认时直接回传，不再只传展示文案。
     val typeEntries = listOf(
         PluginSourceType.AUTO to R.string.source_type_auto,
@@ -1373,10 +1367,10 @@ private fun NetworkImportDialog(
         },
         confirmButton = {
             Button(
-                onClick = { if (url.isNotBlank()) onConfirm(url.trim(), typeEntries[selectedType].first) },
+                onClick = { if (url.isNotBlank()) showRiskDialog = true },
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ImportBlue),
-                modifier = Modifier.width(140.dp),
+                modifier = Modifier.width(132.dp),
             ) {
                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1388,12 +1382,112 @@ private fun NetworkImportDialog(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceVariant, contentColor = colors.onSurface),
-                modifier = Modifier.width(100.dp),
+                modifier = Modifier.width(132.dp),
             ) {
                 Text(stringResource(R.string.cancel), fontSize = 13.sp)
             }
         },
     )
+    if (showRiskDialog) {
+        SourceRiskNoticeDialog(
+            onDismiss = { showRiskDialog = false },
+            onAgree = {
+                showRiskDialog = false
+                onConfirm(url.trim(), typeEntries[selectedType].first)
+            },
+        )
+    }
+}
+
+/** 网络导入音源前的第三方风险告知：仅「同意并导入」才继续导入，取消/关闭均不导入。 */
+@Composable
+private fun SourceRiskNoticeDialog(
+    onDismiss: () -> Unit,
+    onAgree: () -> Unit,
+) {
+    val notices = listOf(
+        "第三方音源及其脚本不由 CeruLiteMusic 开发、发布或运营。音源提供者应对其内容、服务、授权及合法性负责。",
+        "音源脚本可能执行代码、请求网络资源或访问播放相关信息。由此产生的安全、隐私、版权及服务风险，应由用户结合来源可信度自行评估。",
+        "CeruLiteMusic 仅提供音源导入和运行能力，不对第三方音源的适用性、安全性、准确性或持续可用性作出保证。",
+        "对加密、混淆或无法完整审查的脚本，应用的基础运行验证不构成安全审核。请勿导入来源不明或无法确认授权状态的内容。",
+        "因用户导入或使用第三方音源产生的相关风险和后果，由用户自行承担。",
+    )
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "第三方音源使用风险告知",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1A1A1A),
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel), tint = Color(0xFF999999))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("请你在使用第三方音源前认真阅读本提示。", fontSize = 12.sp, color = Color(0xFF999999))
+            Spacer(Modifier.height(16.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFF6F6F6))
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            ) {
+                notices.forEachIndexed { index, text ->
+                    if (index > 0) Spacer(Modifier.height(10.dp))
+                    Text(
+                        "${index + 1}.  $text",
+                        fontSize = 13.sp,
+                        lineHeight = 21.sp,
+                        color = Color(0xFF333333),
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "点击「同意并导入」，视为你已阅读、理解并同意本提示内容。",
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = Color(0xFF999999),
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF2F3F5))
+                        .clickable(onClick = onDismiss)
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(stringResource(R.string.cancel), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color(0xFF333333))
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFF2442))
+                        .clickable(onClick = onAgree)
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("同意并导入", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1541,7 +1635,7 @@ private fun PluginDetailDialog(
             }
             probing = false
             onProviderChanged()
-            Toast.makeText(context, R.string.source_probe_done, Toast.LENGTH_SHORT).show()
+            AppToast.show(context, R.string.source_probe_done, AppToast.SHORT)
         }
     }
 
@@ -1755,7 +1849,7 @@ private fun PluginDetailDialog(
                             .background(Color(0xFFF0F3FF))
                             .clickable {
                                 clipboard.setText(AnnotatedString(plugin.origin))
-                                Toast.makeText(context, R.string.source_detail_copied, Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, R.string.source_detail_copied, AppToast.SHORT)
                             },
                         contentAlignment = Alignment.Center,
                     ) {

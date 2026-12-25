@@ -1,5 +1,7 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -54,7 +56,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -155,7 +156,7 @@ fun MoreSettingsScreen(
 
     var bilibiliMultiP by remember { mutableStateOf(false) }
 
-    var desktopLyric by remember { mutableStateOf(PlayerSettings.isDesktopLyricEnabled(context)) }
+    val desktopLyric by PlayerSettings.desktopLyricEnabled.observeAsState(PlayerSettings.isDesktopLyricEnabled(context))
     // 直接观察 LiveData：卡片上锁按钮修改状态后，设置页开关实时同步。
     val desktopLyricUnlocked by PlayerSettings.desktopLyricUnlocked.observeAsState(PlayerSettings.isDesktopLyricUnlocked(context))
     var desktopLyricTranslate by remember { mutableStateOf(PlayerSettings.isDesktopLyricTranslate(context)) }
@@ -274,7 +275,7 @@ fun MoreSettingsScreen(
         SettingSearchEntry(4, "后台播放保护", "忽略电池优化", "降低后台播放被限制概率", if (ignoreBattery) "已开启" else "未开启"),
         SettingSearchEntry(4, "后台播放保护", "自启动管理", "提高后台播放稳定性", "去设置"),
         SettingSearchEntry(5, "主题与外观", "主题模式", "自动、浅色或深色", listOf("自动", "浅色", "深色").getOrNull(themeMode).orEmpty()),
-        SettingSearchEntry(6, "调试日志", "日志记录", "关闭、仅错误或详细", listOf("关闭", "仅错误", "详细").getOrNull(logLevel).orEmpty()),
+        SettingSearchEntry(6, "调试日志", "日志记录", "关闭、信息、错误或调试", AppLogger.levelLabel(logLevel)),
         SettingSearchEntry(6, "调试日志", "日志文件", "查看应用日志", "查看"),
         SettingSearchEntry(6, "调试日志", "清空日志", "清理应用日志", "清理"),
     )
@@ -359,7 +360,7 @@ fun MoreSettingsScreen(
                             PlaybackResolver.clearCache()
                             runCatching { Coil.imageLoader(context).memoryCache?.clear() }
                             cacheVersion++
-                            Toast.makeText(context, context.getString(R.string.cache_cleared_software, formatCacheSize(freed)), Toast.LENGTH_SHORT).show()
+                            AppToast.show(context, context.getString(R.string.cache_cleared_software, formatCacheSize(freed)), AppToast.SHORT)
                         }
                     }
                     PlaybackCleanRow("本地音乐库封面缓存", formatCacheSize(coverCacheBytes)) {
@@ -367,7 +368,7 @@ fun MoreSettingsScreen(
                             val freed = withContext(Dispatchers.IO) { clearCoverCache(context) }
                             runCatching { Coil.imageLoader(context).memoryCache?.clear() }
                             cacheVersion++
-                            Toast.makeText(context, context.getString(R.string.cache_cleared_cover, formatCacheSize(freed)), Toast.LENGTH_SHORT).show()
+                            AppToast.show(context, context.getString(R.string.cache_cleared_cover, formatCacheSize(freed)), AppToast.SHORT)
                         }
                     }
                 }
@@ -381,12 +382,11 @@ fun MoreSettingsScreen(
                 3 -> {
                     SwitchSetting("启用桌面歌词", "在其它应用或桌面上显示当前播放歌词", desktopLyric) { enabled ->
                         if (enabled && !Settings.canDrawOverlays(context)) {
-                            Toast.makeText(context, context.getString(R.string.overlay_permission_required), Toast.LENGTH_LONG).show()
+                            AppToast.show(context, context.getString(R.string.overlay_permission_required), AppToast.LONG)
                             runCatching {
                                 context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                             }
                         } else {
-                            desktopLyric = enabled
                             PlayerSettings.setDesktopLyricEnabled(context, enabled)
                             if (enabled) DesktopLyricsService.start(context) else DesktopLyricsService.stop(context)
                         }
@@ -460,23 +460,32 @@ fun MoreSettingsScreen(
                                 Text("日志记录", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                                 Text("用于开发调试，日志会写入 Download/CeruLiteMusic/log/log.txt", fontSize = 13.sp, color = InkMuted)
                             }
-                            Text(listOf("关闭", "仅错误", "详细")[logLevel], fontSize = 13.sp, color = InkMuted)
+                            Text(AppLogger.levelLabel(logLevel), fontSize = 13.sp, color = Brand)
                         }
                         Spacer(Modifier.height(18.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            listOf("关闭", "仅错误", "详细").forEachIndexed { index, label ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            listOf(
+                                AppLogger.LEVEL_OFF,
+                                AppLogger.LEVEL_INFO,
+                                AppLogger.LEVEL_ERROR,
+                                AppLogger.LEVEL_DEBUG,
+                            ).forEach { value ->
+                                val label = AppLogger.levelLabel(value)
                                 Row(modifier = Modifier.clickable {
-                                    logLevel = index
-                                    AppLogger.setLevel(context, index)
+                                    logLevel = value
+                                    AppLogger.setLevel(context, value)
                                 }, verticalAlignment = Alignment.CenterVertically) {
                                     RadioButton(
-                                        selected = logLevel == index,
-                                        onClick = { logLevel = index; AppLogger.setLevel(context, index) },
+                                        selected = logLevel == value,
+                                        onClick = { logLevel = value; AppLogger.setLevel(context, value) },
                                         colors = RadioButtonDefaults.colors(selectedColor = Brand),
                                         modifier = Modifier.size(22.dp),
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(label, fontSize = 15.sp, color = Ink)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(label, fontSize = 14.sp, color = Ink)
                                 }
                             }
                         }
@@ -485,7 +494,7 @@ fun MoreSettingsScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable {
                             AppLogger.clearLog(context)
-                            Toast.makeText(context, context.getString(R.string.log_cleared), Toast.LENGTH_SHORT).show()
+                            AppToast.show(context, context.getString(R.string.log_cleared), AppToast.SHORT)
                         }.padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -883,9 +892,9 @@ fun MoreSettingsScreen(
             runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
             DownloadSettings.setDownloadDir(context, uri)
             downloadSettings = DownloadSettings.get(context)
-            Toast.makeText(context, context.getString(R.string.download_dir_set), Toast.LENGTH_SHORT).show()
+            AppToast.show(context, context.getString(R.string.download_dir_set), AppToast.SHORT)
         } else {
-            Toast.makeText(context, "无法识别所选目录", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "无法识别所选目录", AppToast.SHORT)
         }
     }
 

@@ -44,6 +44,8 @@ class DownloadCancelledException : Exception("用户取消下载")
 private class ByteArrayArtwork(
     bytes: ByteArray,
     private val mime: String,
+    private val widthPx: Int = 0,
+    private val heightPx: Int = 0,
 ) : Artwork {
     private var binary = bytes
 
@@ -53,9 +55,9 @@ private class ByteArrayArtwork(
     override fun setMimeType(mimeType: String) = Unit
     override fun getDescription(): String = ""
     override fun setDescription(description: String) = Unit
-    override fun getHeight(): Int = 0
+    override fun getHeight(): Int = heightPx
     override fun setHeight(height: Int) = Unit
-    override fun getWidth(): Int = 0
+    override fun getWidth(): Int = widthPx
     override fun setWidth(width: Int) = Unit
     override fun setImageFromData(): Boolean = true
     override fun getImage(): Any = binary
@@ -108,7 +110,7 @@ object DownloadExecutor {
                     runCatching { tempAudio.delete() }
                 }
                 tempAudio = corrected
-                AppLogger.verbose(
+                AppLogger.debug(
                     context.applicationContext,
                     "DownloadExecutor",
                     "请求音质 ${QualityLabel.of(quality)}，实际文件类型为 .$actualExtension，已按真实格式保存",
@@ -142,8 +144,10 @@ object DownloadExecutor {
                 writeText(context, settings, name, "text/plain", lrc)
             }
             if (settings.extraCover && coverBytes != null && coverBytes.isNotEmpty()) {
-                val name = uniqueName(context, settings, baseName, "jpg")
-                writeBytes(context, settings, name, "image/jpeg", coverBytes)
+                val coverMime = CoverArtNormalizer.mimeType(coverBytes)
+                val coverExt = if (coverMime == "image/png") "png" else "jpg"
+                val name = uniqueName(context, settings, baseName, coverExt)
+                writeBytes(context, settings, name, coverMime, coverBytes)
             }
 
             DownloadResult(audioName, audioUri)
@@ -347,9 +351,20 @@ object DownloadExecutor {
             setField(tag, FieldKey.ALBUM, song.album)
             if (!lrc.isNullOrBlank()) setField(tag, FieldKey.LYRICS, lrc)
             if (coverBytes != null && coverBytes.isNotEmpty()) {
+                val embedBytes = CoverArtNormalizer.normalize(coverBytes)
+                if (embedBytes.size != coverBytes.size) {
+                    AppLogger.debug(
+                        context.applicationContext,
+                        "DownloadExecutor",
+                        "内嵌封面已压缩以兼容系统播放器：${coverBytes.size} → ${embedBytes.size} 字节",
+                    )
+                }
+                val (width, height) = CoverArtNormalizer.dimensions(embedBytes)
                 runCatching {
                     tag.deleteArtworkField()
-                    tag.setField(ByteArrayArtwork(coverBytes, coverMimeType(coverBytes)))
+                    tag.setField(
+                        ByteArrayArtwork(embedBytes, CoverArtNormalizer.mimeType(embedBytes), width, height)
+                    )
                 }.onFailure {
                     AppLogger.error(context.applicationContext, "DownloadExecutor", "写入内嵌封面失败", it)
                 }
@@ -388,13 +403,6 @@ object DownloadExecutor {
             "flac" -> AudioFileIO.readAs(file, "flac")
             else -> AudioFileIO.readAs(file, "mp3")
         }
-    }
-
-    private fun coverMimeType(bytes: ByteArray): String {
-        if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.toByte() && bytes[2] == 'N'.toByte() && bytes[3] == 'G'.toByte()) {
-            return "image/png"
-        }
-        return "image/jpeg"
     }
 
     private fun setField(tag: Tag, key: FieldKey, value: String) {

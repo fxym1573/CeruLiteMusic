@@ -1,9 +1,11 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
+import android.content.Intent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +33,26 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     var text by remember { mutableStateOf(AppLogger.readLog(context)) }
     var size by remember { mutableLongStateOf(AppLogger.logFileSize(context)) }
+
+    fun shareLogFile() {
+        val uri = AppLogger.logShareUri(context)
+        if (uri == null) {
+            AppToast.show(context, "日志文件不存在", AppToast.SHORT)
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, "log.txt", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "分享日志")
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { context.startActivity(chooser) }.onFailure {
+            AppLogger.error(context, "LogViewerDialog", "分享日志文件失败", it)
+            AppToast.show(context, "无法分享日志文件", AppToast.SHORT)
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -84,24 +106,39 @@ fun LogViewerDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CapsuleTextButton(onClick = {
-                        AppLogger.clearLog(context)
-                        text = ""
-                        size = 0L
-                        Toast.makeText(context, "日志已清空", Toast.LENGTH_SHORT).show()
-                    }) {
-                        Text("清理", color = MaterialTheme.colorScheme.error)
+                    CapsuleTextButton(
+                        onClick = ::shareLogFile,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("分享", fontSize = 13.sp, color = Brand)
                     }
-                    CapsuleTextButton(onClick = {
-                        copyToClipboard(context, text)
-                        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
-                    }) {
-                        Text("复制", color = Brand)
+                    CapsuleTextButton(
+                        onClick = {
+                            AppLogger.clearLog(context)
+                            text = ""
+                            size = 0L
+                            AppToast.show(context, "日志已清空", AppToast.SHORT)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("清理", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
                     }
-                    CapsuleTextButton(onClick = onDismiss) {
-                        Text("关闭", color = Brand)
+                    CapsuleTextButton(
+                        onClick = {
+                            copyToClipboard(context, text)
+                            AppToast.show(context, "已复制", AppToast.SHORT)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("复制", fontSize = 13.sp, color = Brand)
+                    }
+                    CapsuleTextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("关闭", fontSize = 13.sp, color = Brand)
                     }
                 }
             }

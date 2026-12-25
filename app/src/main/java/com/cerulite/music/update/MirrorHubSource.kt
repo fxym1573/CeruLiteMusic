@@ -2,7 +2,6 @@ package com.cerulite.music.update
 
 import android.content.Context
 import android.util.Base64
-import android.util.Log
 import com.cerulite.music.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -78,29 +77,29 @@ object MirrorHubSource {
         if (cache.isFile && System.currentTimeMillis() - cache.lastModified() < CACHE_MAX_AGE_MS) {
             val cached = runCatching { parseManifest(cache.readBytes()) }.getOrDefault(emptyList())
             if (cached.isNotEmpty()) {
-                AppLogger.verbose(appContext, TAG, "使用缓存节点 ${cached.size} 条")
+                AppLogger.debug(appContext, TAG, "使用缓存节点 ${cached.size} 条")
                 return@withContext cached
             }
         }
 
         val started = System.currentTimeMillis()
         val verified = fetchVerifiedManifest(appContext)
-        Log.d(TAG, "load fetch=${System.currentTimeMillis() - started}ms verified=${verified != null}")
+        AppLogger.debug(TAG, "load fetch=${System.currentTimeMillis() - started}ms verified=${verified != null}")
         if (verified != null) {
             val nodes = runCatching { parseManifest(verified) }.getOrDefault(emptyList())
             if (nodes.isNotEmpty()) {
                 runCatching { cache.writeBytes(verified) }
-                AppLogger.verbose(appContext, TAG, "拉取并验签 MirrorHub 节点 ${nodes.size} 条")
+                AppLogger.debug(appContext, TAG, "拉取并验签 MirrorHub 节点 ${nodes.size} 条")
                 return@withContext nodes
             }
         }
 
         val stale = if (cache.isFile) runCatching { parseManifest(cache.readBytes()) }.getOrDefault(emptyList()) else emptyList()
         if (stale.isNotEmpty()) {
-            AppLogger.verbose(appContext, TAG, "远端不可用，回退缓存节点 ${stale.size} 条")
+            AppLogger.warn(appContext, TAG, "远端不可用，回退缓存节点 ${stale.size} 条")
             return@withContext stale
         }
-        AppLogger.verbose(appContext, TAG, "回退内置快照 ${BUILTIN_MIRRORS.size} 条")
+        AppLogger.warn(appContext, TAG, "回退内置快照 ${BUILTIN_MIRRORS.size} 条")
         BUILTIN_MIRRORS
     }
 
@@ -126,20 +125,20 @@ object MirrorHubSource {
                     val (node, manifest, sig) = channel.receive()
                     val verifyStarted = System.currentTimeMillis()
                     if (verifyEd25519(manifest, sig)) {
-                        Log.d(
+                        AppLogger.debug(
                             TAG,
                             "清单拉取成功 via ${node.ifEmpty { "direct" }} total=${System.currentTimeMillis() - started}ms verify=${System.currentTimeMillis() - verifyStarted}ms",
                         )
-                        if (node.isNotEmpty()) AppLogger.verbose(context, TAG, "经代理 $node 拉取清单成功")
+                        if (node.isNotEmpty()) AppLogger.debug(context, TAG, "经代理 $node 拉取清单成功")
                         return@withTimeout manifest
                     }
-                    Log.w(TAG, "清单验签失败: ${node.ifEmpty { "direct" }}")
+                    AppLogger.warn(TAG, "清单验签失败: ${node.ifEmpty { "direct" }}")
                     AppLogger.error(context, TAG, "清单验签失败，拒绝使用: $MANIFEST_URL")
                 }
                 null
             }
         } catch (_: TimeoutCancellationException) {
-            Log.d(TAG, "清单拉取超时 +${System.currentTimeMillis() - started}ms")
+            AppLogger.debug(TAG, "清单拉取超时 +${System.currentTimeMillis() - started}ms")
             null
         }
     }
@@ -149,7 +148,7 @@ object MirrorHubSource {
         val sigBytes = Base64.decode(String(signature, Charsets.UTF_8).trim(), Base64.DEFAULT)
         Ed25519Verifier.verify(rawKey, sigBytes, manifest)
     } catch (e: Exception) {
-        Log.w(TAG, "verifyEd25519 exception: ${e.javaClass.name}: ${e.message}", e)
+        AppLogger.warn(TAG, "verifyEd25519 exception: ${e.javaClass.name}: ${e.message}", e)
         false
     }
 

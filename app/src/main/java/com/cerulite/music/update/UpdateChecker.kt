@@ -2,7 +2,6 @@ package com.cerulite.music.update
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import com.cerulite.music.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -84,10 +83,10 @@ object UpdateChecker {
         val started = System.currentTimeMillis()
         var fresh = raceFresh(appContext, FIRST_REQUEST_TIMEOUT_MS, FIRST_TOTAL_TIMEOUT_MS, MAX_API_PROXIES)
         if (fresh == null) {
-            AppLogger.verbose(appContext, TAG, "首轮检查更新全部失败，短超时重试")
+            AppLogger.warn(appContext, TAG, "首轮检查更新全部失败，短超时重试")
             fresh = raceFresh(appContext, RETRY_REQUEST_TIMEOUT_MS, RETRY_TOTAL_TIMEOUT_MS, 3)
         }
-        Log.d(TAG, "checkLatest ${System.currentTimeMillis() - started}ms ok=${fresh != null} cached=${cached != null}")
+        AppLogger.debug(TAG, "checkLatest ${System.currentTimeMillis() - started}ms ok=${fresh != null} cached=${cached != null}")
 
         if (fresh != null) {
             // 只缓存经过校验的规范化字段，不落盘代理的原始响应
@@ -149,11 +148,11 @@ object UpdateChecker {
                     val (source, text) = channel.receive()
                     val parsed = runCatching { parseRelease(text) }.getOrNull()
                     if (parsed == null) {
-                        AppLogger.verbose(appContext, TAG, "忽略无效 Release 响应: ${source.ifEmpty { "direct" }}")
+                        AppLogger.debug(appContext, TAG, "忽略无效 Release 响应: ${source.ifEmpty { "direct" }}")
                         continue
                     }
                     if (source.isNotEmpty()) {
-                        AppLogger.verbose(appContext, TAG, "经代理 $source 获取 Release 元数据成功")
+                        AppLogger.debug(appContext, TAG, "经代理 $source 获取 Release 元数据成功")
                         rememberApiProxy(appContext, source)
                     }
                     return@withTimeout parsed

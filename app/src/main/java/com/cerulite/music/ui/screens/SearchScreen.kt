@@ -188,7 +188,7 @@ fun SearchScreen(
         val keyword = text.trim()
         if (keyword.isEmpty()) return
         submitAt = System.currentTimeMillis()
-        AppLogger.verbose(context, "UITiming", "用户提交搜索 keyword=$keyword t=$submitAt")
+        AppLogger.debug(context, "UITiming", "用户提交搜索 keyword=$keyword t=$submitAt")
         query = keyword
         submitted = keyword
         history = (listOf(keyword) + history.filterNot { it.equals(keyword, true) }).take(10)
@@ -253,7 +253,7 @@ fun SearchScreen(
             return@LaunchedEffect
         }
         val effectAt = System.currentTimeMillis()
-        AppLogger.verbose(
+        AppLogger.debug(
             context, "UITiming",
             "Effect调度 keyword=$keyword clickToEffect=${if (submitAt > 0) effectAt - submitAt else -1}ms",
         )
@@ -269,7 +269,7 @@ fun SearchScreen(
             emptyList()
         }
         searching = false
-        AppLogger.verbose(
+        AppLogger.debug(
             context, "UITiming",
             "结果回填 keyword=$keyword effectToDone=${System.currentTimeMillis() - effectAt}ms " +
                 "clickToDone=${System.currentTimeMillis() - submitAt}ms songs=${pluginResults.size}",

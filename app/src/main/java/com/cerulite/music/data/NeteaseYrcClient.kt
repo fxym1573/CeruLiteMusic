@@ -71,17 +71,17 @@ object NeteaseYrcClient {
             if (root.optInt("code", -1) != 200) return@withContext emptyList()
             val yrcText = root.optJSONObject("yrc")?.optString("lyric").orEmpty()
             if (yrcText.isBlank()) {
-                AppLogger.verbose(context.applicationContext, TAG, "官方 YRC 为空 rid=$normalized")
+                AppLogger.debug(context.applicationContext, TAG, "官方 YRC 为空 rid=$normalized")
                 return@withContext emptyList()
             }
             val lines = PlatformLyricsDecoder.decode("wy", "yrc", yrcText)
             if (lines.size < 3 || lines.none { it.words.isNotEmpty() }) {
-                AppLogger.verbose(context.applicationContext, TAG, "官方 YRC 解析为空 rid=$normalized len=${yrcText.length}")
+                AppLogger.debug(context.applicationContext, TAG, "官方 YRC 解析为空 rid=$normalized len=${yrcText.length}")
                 return@withContext emptyList()
             }
             val ratio = LyricMatch.durationRatio(lines, expectedDurationMs)
             if (!LyricMatch.durationMatches(lines, expectedDurationMs)) {
-                AppLogger.verbose(
+                AppLogger.debug(
                     context.applicationContext, TAG,
                     "官方 YRC 时长不匹配 rid=$normalized ratio=${"%.2f".format(ratio)} " +
                         "expected=${expectedDurationMs}ms lines=${lines.size}",
@@ -90,21 +90,21 @@ object NeteaseYrcClient {
             }
             val score = LyricMatch.lyricScore(lines.map { it.text }, refNorm)
             if (score >= 0.35) {
-                AppLogger.verbose(
+                AppLogger.debug(
                     context.applicationContext, TAG,
                     "官方 YRC 逐字命中 rid=$normalized score=${"%.2f".format(score)} " +
                         "ratio=${"%.2f".format(ratio)} lines=${lines.size}",
                 )
                 lines
             } else {
-                AppLogger.verbose(
+                AppLogger.debug(
                     context.applicationContext, TAG,
                     "官方 YRC 文本不匹配 rid=$normalized score=${"%.2f".format(score)}",
                 )
                 emptyList()
             }
         } catch (e: Exception) {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "官方 YRC 获取失败 rid=$normalized: ${e.message}",
             )

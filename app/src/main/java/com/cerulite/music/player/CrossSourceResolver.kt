@@ -134,7 +134,7 @@ object CrossSourceResolver {
                 }
             }
         } catch (e: TimeoutCancellationException) {
-            AppLogger.verbose(context, TAG, "跨平台搜索超时，使用已收集候选 count=${scored.size}")
+            AppLogger.debug(context, TAG, "跨平台搜索超时，使用已收集候选 count=${scored.size}")
         }
         val perPlatform = mutableMapOf<String, Int>()
         scored.values.sortedByDescending { it.score }.forEach { candidate ->
@@ -145,7 +145,7 @@ object CrossSourceResolver {
             result.putIfAbsent(candidate.key, candidate)
         }
 
-        AppLogger.verbose(
+        AppLogger.debug(
             context, TAG,
             "生成换源候选 song=${song.title} platform=$originProvider " +
                 "plugin=${result.values.count { it.strategy == STRATEGY_PLUGIN }} " +
@@ -162,7 +162,7 @@ object CrossSourceResolver {
     ): Song? =
         try {
             PlaybackResolver.resolve(context, candidate.song, trace = trace).also {
-                AppLogger.verbose(context, TAG, "换源解析成功 label=${candidate.label} url=${it.resolvedUri?.take(80)}")
+                AppLogger.debug(context, TAG, "换源解析成功 label=${candidate.label} url=${it.resolvedUri?.take(80)}")
             }
         } catch (e: Exception) {
             AppLogger.error(context, TAG, "换源解析失败 label=${candidate.label}", e)

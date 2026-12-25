@@ -67,7 +67,7 @@ object QqQrcClient {
         if (lines.size < 3 || lines.none { it.words.isNotEmpty() }) return@withContext emptyList()
         val ratio = LyricMatch.durationRatio(lines, expectedDurationMs)
         if (!LyricMatch.durationMatches(lines, expectedDurationMs)) {
-            AppLogger.verbose(
+            AppLogger.debug(
                 context.applicationContext, TAG,
                 "QQ自带songid逐字时长不匹配 songid=$id ratio=${"%.2f".format(ratio)} expected=${expectedDurationMs}ms",
             )
@@ -77,14 +77,14 @@ object QqQrcClient {
         if (refNorm.isEmpty()) return@withContext emptyList()
         val score = LyricMatch.lyricScore(lines.map { it.text }, refNorm)
         if (score >= 0.4) {
-            AppLogger.verbose(
+            AppLogger.debug(
                 context.applicationContext, TAG,
                 "QQ自带songid逐字命中 songid=$id score=${"%.2f".format(score)} " +
                     "ratio=${"%.2f".format(ratio)} lines=${lines.size}",
             )
             lines
         } else {
-            AppLogger.verbose(
+            AppLogger.debug(
                 context.applicationContext, TAG,
                 "QQ自带songid逐字未命中 songid=$id score=${"%.2f".format(score)}",
             )
@@ -121,7 +121,7 @@ object QqQrcClient {
             }
         }
         if (candidates.isEmpty()) {
-            AppLogger.verbose(context.applicationContext, TAG, "QQ逐字回退无候选 title=$title artist=$artist")
+            AppLogger.warn(context.applicationContext, TAG, "QQ逐字回退无候选 title=$title artist=$artist")
             return@withContext emptyList()
         }
 
@@ -131,7 +131,7 @@ object QqQrcClient {
                     val lines = fetchBySongId(context, cand.songId)
                     if (lines.size < 3 || lines.none { it.words.isNotEmpty() }) return@async null
                     if (!LyricMatch.durationMatches(lines, expectedDurationMs)) {
-                        AppLogger.verbose(
+                        AppLogger.debug(
                             context.applicationContext, TAG,
                             "QQ逐字候选时长不符淘汰 songid=${cand.songId} name=${cand.name} " +
                                 "expected=${expectedDurationMs}ms",
@@ -145,7 +145,7 @@ object QqQrcClient {
             }.awaitAll().filterNotNull()
         }
         if (scored.isEmpty()) {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "QQ逐字回退无逐字候选 title=$title artist=$artist candidates=${candidates.size}",
             )
@@ -153,7 +153,7 @@ object QqQrcClient {
         }
         val best = scored.maxByOrNull { it.total }!!
         return@withContext if (best.lyricScore >= 0.4 && best.total >= 0.45) {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "QQ逐字回退命中 songid=${best.cand.songId} name=${best.cand.name} " +
                     "artist=${best.cand.artist} lyric=${"%.2f".format(best.lyricScore)} " +
@@ -161,7 +161,7 @@ object QqQrcClient {
             )
             best.lines
         } else {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "QQ逐字回退未命中 title=$title artist=$artist bestLyric=${"%.2f".format(best.lyricScore)}",
             )
@@ -347,7 +347,7 @@ object QqQrcClient {
                 out.toString("UTF-8")
             }
         } catch (e: Exception) {
-            AppLogger.verbose(context.applicationContext, TAG, "QQ逐字歌词请求失败 url=$url: ${e.message}")
+            AppLogger.warn(context.applicationContext, TAG, "QQ逐字歌词请求失败 url=$url: ${e.message}")
             null
         } finally {
             connection?.disconnect()

@@ -68,7 +68,7 @@ internal class V3LocalServer(
                     client.soTimeout = 60_000
                     workers.execute { handleClient(client) }
                 } catch (e: Exception) {
-                    if (running) AppLogger.verbose(context.applicationContext, TAG, "accept: ${e.message}")
+                    if (running) AppLogger.debug(context.applicationContext, TAG, "accept: ${e.message}")
                 }
             }
         }, "v3-local-server-$port").apply {
@@ -112,7 +112,7 @@ internal class V3LocalServer(
                 writeResponse(output, dispatch(request))
             }
         } catch (e: Exception) {
-            AppLogger.verbose(context.applicationContext, TAG, "handleClient: ${e.message}")
+            AppLogger.debug(context.applicationContext, TAG, "handleClient: ${e.message}")
             runCatching {
                 val error = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 client.getOutputStream().write(error.toByteArray(Charsets.ISO_8859_1))
@@ -151,11 +151,11 @@ internal class V3LocalServer(
         if (wantCache && cacheKey != null) {
             try {
                 partOut = FileOutputStream(V3AudioCache.partFile(context.applicationContext, cacheKey), false)
-                AppLogger.verbose(context.applicationContext, TAG, "后台落盘开始 key=$cacheKey total=$total")
+                AppLogger.debug(context.applicationContext, TAG, "后台落盘开始 key=$cacheKey total=$total")
             } catch (e: Exception) {
                 partOut = null
                 V3AudioCache.releaseWrite(cacheKey)
-                AppLogger.verbose(context.applicationContext, TAG, "后台落盘无法创建文件: ${e.message}")
+                AppLogger.warn(context.applicationContext, TAG, "后台落盘无法创建文件: ${e.message}")
             }
         }
 
@@ -182,7 +182,7 @@ internal class V3LocalServer(
                 }
                 val response = dispatch(request.copy(headers = blockHeaders))
                 if (response.body.isEmpty()) {
-                    AppLogger.verbose(
+                    AppLogger.warn(
                         context.applicationContext, TAG,
                         "聚合响应提前结束 path=${request.path} pos=$pos total=$total",
                     )
@@ -202,7 +202,7 @@ internal class V3LocalServer(
                     completed = true
                 }
             } catch (e: Exception) {
-                AppLogger.verbose(context.applicationContext, TAG, "后台落盘写入失败: ${e.message}")
+                AppLogger.warn(context.applicationContext, TAG, "后台落盘写入失败: ${e.message}")
             } finally {
                 if (cacheKey != null && wantCache && !completed) {
                     runCatching { V3AudioCache.partFile(context.applicationContext, cacheKey).delete() }
@@ -210,7 +210,7 @@ internal class V3LocalServer(
                 }
             }
         }
-        AppLogger.verbose(
+        AppLogger.debug(
             context.applicationContext, TAG,
             "聚合响应完成 path=${request.path} total=$total written=$pos rounds=$rounds socketAlive=$socketAlive cached=$completed",
         )
@@ -224,7 +224,7 @@ internal class V3LocalServer(
             output.flush()
             true
         } catch (e: Exception) {
-            AppLogger.verbose(context.applicationContext, TAG, "播放器已断开，继续后台落盘: ${e.message}")
+            AppLogger.debug(context.applicationContext, TAG, "播放器已断开，继续后台落盘: ${e.message}")
             false
         }
     }

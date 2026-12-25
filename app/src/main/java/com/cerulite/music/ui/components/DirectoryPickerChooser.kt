@@ -1,5 +1,7 @@
 package com.cerulite.music.ui.components
 
+import com.cerulite.music.util.AppToast
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -9,7 +11,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -78,7 +79,7 @@ object FileAccess {
                 data = Uri.parse("package:${context.packageName}")
             }
             runCatching { context.startActivity(intent) }.onFailure {
-                Toast.makeText(context, "请到系统设置中授予文件访问权限", Toast.LENGTH_LONG).show()
+                AppToast.show(context, "请到系统设置中授予文件访问权限", AppToast.LONG)
             }
         }
     }

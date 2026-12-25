@@ -1,8 +1,9 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.util.AppToast
+
 import android.content.Context
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -219,7 +220,7 @@ fun DownloadManagerScreen(onBack: () -> Unit) {
                     }
                     DownloadStore.cancelAndRemove(context, task.id)
                     pendingDelete = null
-                    Toast.makeText(context, "已删除下载记录", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "已删除下载记录", AppToast.SHORT)
                 }) { Text("删除", color = colors.error) }
             },
             dismissButton = {

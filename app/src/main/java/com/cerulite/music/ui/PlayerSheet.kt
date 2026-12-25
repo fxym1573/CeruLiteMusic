@@ -1,5 +1,7 @@
 package com.cerulite.music.ui
 
+import com.cerulite.music.util.AppToast
+
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.BorderStroke
@@ -155,7 +157,7 @@ fun PlayerSheet(
     var sideCarLyrics by remember { mutableStateOf<String?>(null) }
     var pluginLyrics by remember { mutableStateOf<com.cerulite.music.data.PluginLyrics?>(null) }
     LaunchedEffect(song?.id) {
-        AppLogger.verbose(context, "PlayerSheet", "LaunchedEffect 触发 songId=${song?.id} source=${song?.sourceType}")
+        AppLogger.debug(context, "PlayerSheet", "LaunchedEffect 触发 songId=${song?.id} source=${song?.sourceType}")
         embeddedCover = null
         embeddedLyrics = null
         sideCarLyrics = null
@@ -165,7 +167,7 @@ fun PlayerSheet(
             val cached = JsPluginRepository.cachedLyrics(current)
             if (cached != null) {
                 pluginLyrics = cached
-                AppLogger.verbose(context, "PlayerSheet", "使用预加载歌词《${current.title}》 lines=${cached.lines.size}")
+                AppLogger.debug(context, "PlayerSheet", "使用预加载歌词《${current.title}》 lines=${cached.lines.size}")
                 return@LaunchedEffect
             }
         }
@@ -191,7 +193,7 @@ fun PlayerSheet(
                 !sideCar.isNullOrBlank() -> "成功(${sideCar.length} 字符，同名 lrc)"
                 else -> "失败：无内嵌歌词且无同名 lrc 文件"
             }
-            AppLogger.verbose(context, "PlayerSheet", "读取《${current.title}》内嵌封面$coverResult；内嵌歌词$lyricResult")
+            AppLogger.debug(context, "PlayerSheet", "读取《${current.title}》内嵌封面$coverResult；内嵌歌词$lyricResult")
         } else if (current != null && current.sourceType == SongSource.PLUGIN) {
             val songId = current.id
             var result: com.cerulite.music.data.PluginLyrics? = null
@@ -212,7 +214,7 @@ fun PlayerSheet(
                 }
                 if (result != null && result.lines.isNotEmpty()) break
                 if (song?.id != songId) break
-                AppLogger.verbose(
+                AppLogger.debug(
                     context,
                     "PlayerSheet",
                     "插件歌词《${current.title}》 attempt=$attempt result=${result?.lines?.size ?: 0}，重试中...",
@@ -224,7 +226,7 @@ fun PlayerSheet(
             }
             val timedCount = result?.lines?.count { it.timeMs >= 0 } ?: 0
             val firstLine = result?.lines?.firstOrNull()
-            AppLogger.verbose(
+            AppLogger.debug(
                 context,
                 "PlayerSheet",
                 "插件歌词《${current.title}》 result=${result?.lines?.size ?: 0} timed=$timedCount firstTime=${firstLine?.timeMs} first=${firstLine?.text}",
@@ -275,7 +277,7 @@ fun PlayerSheet(
         } else {
             listOfNotNull(snapshot.mediaId?.toLongOrNull()?.let { SongRegistry.find(it) })
         }
-        com.cerulite.music.util.AppLogger.verbose(
+        com.cerulite.music.util.AppLogger.debug(
             context,
             "PlayerSheet",
             "queueSongs snapQueue=${snapshot.queueSongs.size} snapIds=${snapshot.queueIds.size} result=${result.size} first=${result.firstOrNull()?.title}",
@@ -316,7 +318,7 @@ fun PlayerSheet(
         // 诊断日志：记录真机上高亮行、视口、padding、目标行实际位置，用于精确校正居中。
         val dbgInfo = lyricListState.layoutInfo
         val dbgItem = dbgInfo.visibleItemsInfo.firstOrNull { it.index == lyricIndex }
-        com.cerulite.music.util.AppLogger.verbose(
+        com.cerulite.music.util.AppLogger.debug(
             context,
             "LyricScrollDiag",
             "idx=$lyricIndex seeking=$seeking vpPx=$lyricViewportPx pad=$lyricCenterPadding " +
@@ -632,7 +634,7 @@ fun PlayerSheet(
                         PlayerRepository.PlayMode.SINGLE_LOOP -> "单曲循环"
                         PlayerRepository.PlayMode.SHUFFLE -> "随机播放"
                     }
-                    android.widget.Toast.makeText(context, label, android.widget.Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, label, AppToast.SHORT)
                 }) {
                     val playMode = when {
                         snapshot.shuffle -> PlayerRepository.PlayMode.SHUFFLE

@@ -80,7 +80,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
         // buildScript 含大字符串的正则替换/拼接，显式放 IO 线程，主线程只做 WebView 注入。
         val t0 = System.currentTimeMillis()
         val script = withContext(Dispatchers.IO) { buildScript(descriptor, code, activationId) }
-        AppLogger.verbose(appContext, "V3Timing", "  ├ buildScript(正则剥离 base64+拼接) +${System.currentTimeMillis() - t0}ms len=${script.length}")
+        AppLogger.debug(appContext, "V3Timing", "  ├ buildScript(正则剥离 base64+拼接) +${System.currentTimeMillis() - t0}ms len=${script.length}")
         withContext(Dispatchers.Main) {
             val tW = System.currentTimeMillis()
             val bridge = JsBridge()
@@ -95,14 +95,14 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
             }
             webView = web
             dispatcher = V3RpcDispatcher(appContext, this@V3Sandbox, descriptor.id, descriptor)
-            AppLogger.verbose(appContext, "V3Timing", "  ├ WebView 创建 +${System.currentTimeMillis() - tW}ms")
+            AppLogger.debug(appContext, "V3Timing", "  ├ WebView 创建 +${System.currentTimeMillis() - tW}ms")
             val tE = System.currentTimeMillis()
             web.evaluateJavascript(script, null)
-            AppLogger.verbose(appContext, "V3Timing", "  └ evaluateJavascript 注入返回 +${System.currentTimeMillis() - tE}ms")
+            AppLogger.debug(appContext, "V3Timing", "  └ evaluateJavascript 注入返回 +${System.currentTimeMillis() - tE}ms")
         }
 
         withTimeout(TIMEOUT_MS) { deferred.await() }
-        AppLogger.verbose(appContext, TAG, "插件 ${descriptor.name} activate 完成")
+        AppLogger.debug(appContext, TAG, "插件 ${descriptor.name} activate 完成")
     }
 
     suspend fun callProvider(providerId: String, path: String, argsJson: String = "[]"): String {
@@ -125,7 +125,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
             providerCallbacks.remove(callId)
             providerCallStart.remove(callId)
         }
-        AppLogger.verbose(
+        AppLogger.debug(
             appContext, "V3BridgeTiming",
             "callProvider path=$path provider=$providerId " +
                 "evalMain=${evalCost}ms roundTrip=${System.currentTimeMillis() - bridgeStart}ms " +
@@ -176,7 +176,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
         }
         val url = server.start()
         localServer = server
-        AppLogger.verbose(appContext, TAG, "本机服务已启动 url=$url")
+        AppLogger.debug(appContext, TAG, "本机服务已启动 url=$url")
         return url
     }
 
@@ -244,7 +244,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
         val originalRange = request.headers.entries.firstOrNull { it.key.equals("range", true) }?.value
         val cappedRange = cappedHeaders.entries.firstOrNull { it.key.equals("range", true) }?.value
         if (originalRange != cappedRange && rangeLimitLogCount.getAndIncrement() < 5) {
-            AppLogger.verbose(
+            AppLogger.debug(
                 appContext,
                 TAG,
                 "本机服务 Range 限流：${request.method} ${request.path} $originalRange → $cappedRange",
@@ -269,7 +269,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
                 kotlinx.coroutines.withTimeout(TIMEOUT_MS) { deferred.await() }
             }
             if (resultJson.isBlank()) {
-                AppLogger.verbose(appContext, TAG, "本机服务 handler 返回空响应：${request.path}")
+                AppLogger.debug(appContext, TAG, "本机服务 handler 返回空响应：${request.path}")
                 return V3ServerResponse(500, emptyMap(), ByteArray(0))
             }
             if (resultJson.length > MAX_SERVER_RESPONSE_JSON_CHARS) {
@@ -290,7 +290,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
             result.optJSONObject("headers")?.let { h ->
                 h.keys().forEach { key -> headers[key] = h.opt(key)?.toString().orEmpty() }
             }
-            AppLogger.verbose(
+            AppLogger.debug(
                 appContext, TAG,
                 "本机服务响应：${request.method} ${request.path} status=$status bodyBytes=${body.size} " +
                     "origRange=${request.headers.entries.firstOrNull { it.key.equals("range", true) }?.value} " +
@@ -299,7 +299,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
             )
             return V3ServerResponse(status, headers, body)
         } catch (e: Exception) {
-            AppLogger.verbose(appContext, TAG, "server request 失败: ${e.message}")
+            AppLogger.warn(appContext, TAG, "server request 失败: ${e.message}")
             return V3ServerResponse(500, emptyMap(), ByteArray(0))
         } finally {
             serverCallbacks.remove(callId)
@@ -400,7 +400,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
             val deferred = providerCallbacks[callId] ?: return
             val start = providerCallStart[callId]
             if (start != null) {
-                AppLogger.verbose(
+                AppLogger.debug(
                     appContext, "V3BridgeTiming",
                     "providerResult callId=${callId.take(18)} jsExec=${System.currentTimeMillis() - start}ms err=${!errorJson.isNullOrBlank()}",
                 )
@@ -453,7 +453,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
         @JavascriptInterface
         fun serverError(callId: String?, message: String?) {
             if (callId.isNullOrBlank()) return
-            AppLogger.verbose(appContext, TAG, "本机服务请求失败 callId=$callId message=${message.orEmpty()}")
+            AppLogger.warn(appContext, TAG, "本机服务请求失败 callId=$callId message=${message.orEmpty()}")
         }
 
         @JavascriptInterface

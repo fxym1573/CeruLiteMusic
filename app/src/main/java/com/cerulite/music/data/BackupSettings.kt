@@ -6,7 +6,8 @@ import androidx.lifecycle.MutableLiveData
 object BackupSettings {
     val updated = MutableLiveData(0)
 
-    const val DEFAULT_PATH = "Download/CeruLiteMusic/歌单数据备份"
+    const val DEFAULT_PATH = "Download/CeruLiteMusic/backup"
+    private const val LEGACY_DEFAULT_PATH = "Download/CeruLiteMusic/歌单数据备份"
     const val INTERVAL_DAILY = 1
     const val INTERVAL_3_DAYS = 3
     const val INTERVAL_7_DAYS = 7
@@ -42,7 +43,10 @@ object BackupSettings {
         notifyUpdated()
     }
 
-    fun path(context: Context): String = prefs(context).getString(KEY_PATH, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_PATH
+    fun path(context: Context): String {
+        val saved = prefs(context).getString(KEY_PATH, null)?.takeIf { it.isNotBlank() } ?: return DEFAULT_PATH
+        return if (saved == LEGACY_DEFAULT_PATH) DEFAULT_PATH else saved
+    }
 
     fun setPath(context: Context, path: String) {
         prefs(context).edit().putString(KEY_PATH, path.trim().ifBlank { DEFAULT_PATH }).apply()

@@ -169,7 +169,7 @@ object V3HttpClient {
                     bodyText
                 }
             } catch (_: Exception) {
-                AppLogger.verbose(context.applicationContext, TAG, "HTTP 响应不是 JSON：${url.host}")
+                AppLogger.warn(context.applicationContext, TAG, "HTTP 响应不是 JSON：${url.host}")
                 bodyText
             }
             JSONObject().apply {

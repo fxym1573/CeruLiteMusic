@@ -200,7 +200,7 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
                     return@launch
                 } catch (e: Exception) {
                     lastError = e
-                    com.cerulite.music.util.AppLogger.verbose(
+                    com.cerulite.music.util.AppLogger.warn(
                         context.applicationContext,
                         "AppUpdateDialog",
                         "线路 ${candidate.ifEmpty { "direct" }} 下载失败: ${e.message}",

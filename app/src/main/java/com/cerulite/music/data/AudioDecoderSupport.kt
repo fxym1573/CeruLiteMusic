@@ -29,7 +29,7 @@ object AudioDecoderSupport {
 
     fun ensurePlayable(context: Context, song: Song): Song {
         val cachedHit = cachedPlayable(context, song)
-        AppLogger.verbose(
+        AppLogger.debug(
             context, TAG,
             "ensurePlayable 开始 title=${song.title} id=${song.id} src=${song.sourceType} " +
                 "enabled=${PlayerSettings.isFFmpegEnabled(context)} installed=${FFmpegInstaller.isInstalled(context)} " +
@@ -47,9 +47,9 @@ object AudioDecoderSupport {
             AppLogger.error(context, TAG, "ensurePlayable resolveInput 失败 title=${song.title} path=${song.filePath} uri=${song.uri}")
             return song
         }
-        AppLogger.verbose(context, TAG, "ensurePlayable input=${input.absolutePath} ext=${input.extension}")
+        AppLogger.debug(context, TAG, "ensurePlayable input=${input.absolutePath} ext=${input.extension}")
         if (!needsTranscode(context, input)) {
-            AppLogger.verbose(context, TAG, "ensurePlayable 无需转码：${song.title}")
+            AppLogger.debug(context, TAG, "ensurePlayable 无需转码：${song.title}")
             return song
         }
 
@@ -70,7 +70,7 @@ object AudioDecoderSupport {
             )
             return song
         }
-        AppLogger.verbose(context, TAG, "转码完成：${song.title} -> ${input.extension} 转 flac")
+        AppLogger.info(context, TAG, "转码完成：${song.title} -> ${input.extension} 转 flac")
         extractCover(context, input, song, cover)
         return song.copy(
             playbackPath = cached.absolutePath,
@@ -86,7 +86,7 @@ object AudioDecoderSupport {
             val bytes = ApeTagReader.read(input).cover
             if (bytes != null && bytes.isNotEmpty()) {
                 cover.writeBytes(bytes)
-                AppLogger.verbose(context, TAG, "提取 APEv2 封面：${song.title} bytes=${bytes.size}")
+                AppLogger.debug(context, TAG, "提取 APEv2 封面：${song.title} bytes=${bytes.size}")
                 return
             }
             return

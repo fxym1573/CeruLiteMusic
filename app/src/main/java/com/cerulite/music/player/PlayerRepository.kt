@@ -1,5 +1,7 @@
 package com.cerulite.music.player
 
+import com.cerulite.music.util.AppToast
+
 import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
@@ -8,7 +10,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.MutableLiveData
 import androidx.media3.common.C
@@ -122,7 +123,7 @@ object PlayerRepository {
         if (c != null && wantToPlay && !c.isPlaying &&
             c.playbackState == Player.STATE_READY
         ) {
-            AppLogger.verbose(
+            AppLogger.debug(
                 appContext ?: return@Runnable,
                 "PlaybackDiag",
                 "READY 后补播 playWhenReady=${c.playWhenReady} isPlaying=${c.isPlaying}",
@@ -160,7 +161,7 @@ object PlayerRepository {
         val ctx = appContext ?: return@Runnable
         val attempt = endedRecoveryAttempts
         endedRecoveryAttempts = (attempt + 1).coerceAtMost(2)
-        AppLogger.verbose(
+        AppLogger.debug(
             ctx, "PlaybackDiag",
             "ENDED 未自动循环，主动回绕 repeat=${c.repeatMode} attempt=$attempt " +
                 "item=${c.currentMediaItemIndex}/${c.mediaItemCount}",
@@ -202,7 +203,7 @@ object PlayerRepository {
         if (previous >= 2_000L && position + 1_500L < previous && wantToPlay) {
             val current = runCatching { mediaController.volume }.getOrDefault(userVolume)
             if (current < userVolume - 0.01f) {
-                AppLogger.verbose(
+                AppLogger.debug(
                     appContext ?: return,
                     "PlaybackDiag",
                     "循环回绕恢复音量 prev=$previous pos=$position volume=${"%.2f".format(current)}",
@@ -296,7 +297,7 @@ object PlayerRepository {
                     else -> "?"
                 }
                 val ctx = appContext ?: return
-                AppLogger.verbose(
+                AppLogger.debug(
                     ctx,
                     "PlaybackDiag",
                     "state=$stateName pos=${c.currentPosition} dur=${c.duration} " +
@@ -340,7 +341,7 @@ object PlayerRepository {
                     else -> "?($reason)"
                 }
                 val ctx = appContext ?: return
-                AppLogger.verbose(
+                AppLogger.debug(
                     ctx,
                     "PlaybackDiag",
                     "TRANSITION reason=$reasonName to=${c.currentMediaItemIndex}/${c.mediaItemCount} " +
@@ -482,7 +483,7 @@ object PlayerRepository {
             PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK -> "格式不兼容或解码器异常"
             else -> error.cause?.message ?: error.message ?: "未知错误"
         }
-        Toast.makeText(context, "播放失败：$detail", Toast.LENGTH_LONG).show()
+        AppToast.show(context, "播放失败：$detail", AppToast.LONG)
     }
 
     private fun isCurrentPlayingPath(mediaController: MediaController, path: String): Boolean {
@@ -516,8 +517,8 @@ object PlayerRepository {
         }
         val failedPosition = mediaController.currentPosition.coerceAtLeast(0L)
         val shouldResume = mediaController.playWhenReady
-        AppLogger.verbose(context, TAG, "原文件播放失败，准备转码兜底：${failedSong.title}")
-        Toast.makeText(context, "格式不兼容，正在尝试兼容转码…", Toast.LENGTH_SHORT).show()
+        AppLogger.warn(context, TAG, "原文件播放失败，准备转码兜底：${failedSong.title}")
+        AppToast.show(context, "格式不兼容，正在尝试兼容转码…", AppToast.SHORT)
         scope.launch {
             val converted = withContext(Dispatchers.IO) {
                 AudioDecoderSupport.ensurePlayable(context, failedSong)
@@ -525,7 +526,7 @@ object PlayerRepository {
             val convertedPath = converted.playbackPath
             if (convertedPath.isBlank() || convertedPath == failedSong.playbackPath || !File(convertedPath).exists()) {
                 withContext(Dispatchers.Main) {
-                    AppLogger.verbose(context, TAG, "无需重复转码或转码不可用，停止兜底：${failedSong.title}")
+                    AppLogger.debug(context, TAG, "无需重复转码或转码不可用，停止兜底：${failedSong.title}")
                     showPlaybackError(error)
                 }
                 return@launch
@@ -533,7 +534,7 @@ object PlayerRepository {
             withContext(Dispatchers.Main) {
                 val currentController = controller ?: return@withContext
                 if (isCurrentPlayingPath(currentController, convertedPath)) {
-                    AppLogger.verbose(context, TAG, "当前已是转码缓存且仍失败，停止重复兜底：${failedSong.title}")
+                    AppLogger.warn(context, TAG, "当前已是转码缓存且仍失败，停止重复兜底：${failedSong.title}")
                     showPlaybackError(error)
                     return@withContext
                 }
@@ -541,7 +542,7 @@ object PlayerRepository {
                     currentController.getMediaItemAt(index).mediaId == failedSong.id.toString()
                 }
                 if (targetIndex == null) {
-                    AppLogger.verbose(context, TAG, "队列中找不到失败歌曲，停止兜底：${failedSong.title}")
+                    AppLogger.warn(context, TAG, "队列中找不到失败歌曲，停止兜底：${failedSong.title}")
                     showPlaybackError(error)
                     return@withContext
                 }
@@ -568,7 +569,7 @@ object PlayerRepository {
                     return@withContext
                 }
                 publish()
-                AppLogger.verbose(context, TAG, "转码兜底完成：${failedSong.title} position=${failedPosition}ms")
+                AppLogger.debug(context, TAG, "转码兜底完成：${failedSong.title} position=${failedPosition}ms")
             }
         }
     }
@@ -591,7 +592,7 @@ object PlayerRepository {
         val shouldResume = mediaController.playWhenReady
         val originId = crossSourceOriginOf(failedSong.id)
         scope.launch {
-            Toast.makeText(context, "播放失败，正在尝试换源…", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "播放失败，正在尝试换源…", AppToast.SHORT)
             val candidates = CrossSourceResolver.buildCandidates(context, failedSong)
             val attempted = crossSourceAttempted.getOrPut(originId) { mutableSetOf() }
             var switched = false
@@ -612,11 +613,11 @@ object PlayerRepository {
                     crossSourceOriginId[resolved.id] = originId
                     SongRegistry.register(resolved)
                     finishSwitchTrace(switchTrace, resolved, ok = true)
-                    AppLogger.verbose(
+                    AppLogger.debug(
                         context, TAG,
                         "换源成功：${failedSong.title} -> ${candidate.label}",
                     )
-                    Toast.makeText(context, "已换源：${candidate.label}", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "已换源：${candidate.label}", AppToast.SHORT)
                     switched = true
                     break
                 } else {
@@ -670,13 +671,13 @@ object PlayerRepository {
         } else 0L
         val shouldResume = mediaController.playWhenReady
         scope.launch {
-            Toast.makeText(context, "正在切换音源…", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "正在切换音源…", AppToast.SHORT)
             val switchTrace = beginSwitchTrace(originSong, candidate.song)
             val resolved = CrossSourceResolver.resolveCandidate(context, candidate, trace = switchTrace)
             if (resolved == null) {
                 PlaybackTraceStore.status(switchTrace, PlaybackTraceStore.Status.FAILED, switchTrace.elapsedMs)
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "该音源暂时无法播放", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "该音源暂时无法播放", AppToast.SHORT)
                 }
                 return@launch
             }
@@ -688,10 +689,10 @@ object PlayerRepository {
                     crossSourceOriginId[resolved.id] = originId
                     SongRegistry.register(resolved)
                     finishSwitchTrace(switchTrace, resolved, ok = true)
-                    Toast.makeText(context, "已换源：${candidate.label}", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "已换源：${candidate.label}", AppToast.SHORT)
                 } else {
                     PlaybackTraceStore.status(switchTrace, PlaybackTraceStore.Status.FAILED, switchTrace.elapsedMs)
-                    Toast.makeText(context, "切换失败", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "切换失败", AppToast.SHORT)
                 }
             }
         }
@@ -789,7 +790,7 @@ object PlayerRepository {
             ?.let(SongRegistry::find) ?: return
         preloadedForMediaId = currentId
         if (nextSong.sourceType != SongSource.PLUGIN) return
-        AppLogger.verbose(
+        AppLogger.debug(
             context, "NextSongPreload",
             "开始预加载下一曲=${nextSong.title} mode=$mode cache=${PlayerSettings.isPlaybackCacheEnabled(context)}",
         )
@@ -840,7 +841,7 @@ object PlayerRepository {
         val mediaController = controller
         if (context == null || mediaController == null) {
             context?.let {
-                AppLogger.verbose(it, TAG, "playAll 等待播放服务连接，暂存请求 count=${songs.size} index=$startIndex")
+                AppLogger.debug(it, TAG, "playAll 等待播放服务连接，暂存请求 count=${songs.size} index=$startIndex")
             }
             pendingPlayAction = PendingPlayAction.PlayAll(songs, startIndex)
             context?.let(::connect)
@@ -854,7 +855,7 @@ object PlayerRepository {
         } else {
             0
         }
-        AppLogger.verbose(context, TAG, "playAll 开始 count=${uniqueSongs.size} index=$index 原始=${songs.size}")
+        AppLogger.debug(context, TAG, "playAll 开始 count=${uniqueSongs.size} index=$index 原始=${songs.size}")
         PlaybackHistoryStore.record(context, uniqueSongs[index])
         uniqueSongs.forEach(::resetTranscodeFallback)
         uniqueSongs.drop(index).take(3).forEach(::prefetchLyrics)
@@ -864,32 +865,32 @@ object PlayerRepository {
         PlaybackTraceStore.step(trace, "播放列表", "info", "${uniqueSongs.size} 首，从第 ${index + 1} 首开始")
         scope.launch {
             try {
-                AppLogger.verbose(context, TAG, "playAll 协程开始")
+                AppLogger.debug(context, TAG, "playAll 协程开始")
                 val playableSongs = uniqueSongs.map { AudioDecoderSupport.cachedPlayable(context, it) }
-                AppLogger.verbose(context, TAG, "playAll cachedPlayable 完成")
+                AppLogger.debug(context, TAG, "playAll cachedPlayable 完成")
                 // 歌词预取只是锦上添花，插件 action 在真机上抛异常时绝不能阻断播放队列建立。
                 try {
                     awaitCurrentLyrics(context, playableSongs[index])
                 } catch (e: Exception) {
                     AppLogger.error(context, TAG, "playAll 歌词预取异常(已忽略)，继续建立播放队列", e)
                 }
-                AppLogger.verbose(context, TAG, "playAll 歌词预取阶段完成")
+                AppLogger.debug(context, TAG, "playAll 歌词预取阶段完成")
                 SongRegistry.registerAll(playableSongs)
-                AppLogger.verbose(context, TAG, "playAll registerAll 完成")
+                AppLogger.debug(context, TAG, "playAll registerAll 完成")
                 val items = playableSongs.map { it.toMediaItem() }
-                AppLogger.verbose(context, TAG, "playAll toMediaItem 完成 items=${items.size}")
+                AppLogger.debug(context, TAG, "playAll toMediaItem 完成 items=${items.size}")
                 ensureLoopMode(mediaController)
                 mediaController.setMediaItems(items, index, 0L)
-                AppLogger.verbose(context, TAG, "playAll setMediaItems 完成 countNow=${mediaController.mediaItemCount}")
+                AppLogger.debug(context, TAG, "playAll setMediaItems 完成 countNow=${mediaController.mediaItemCount}")
                 wantToPlay = true
                 mediaController.prepare()
-                AppLogger.verbose(context, TAG, "playAll prepare 完成")
+                AppLogger.debug(context, TAG, "playAll prepare 完成")
                 fadeIn()
                 mediaController.play()
                 PlaybackTraceStore.step(trace, "列表音频就绪", "success", "${playableSongs.size} 首")
                 PlaybackTraceStore.status(trace, PlaybackTraceStore.Status.PLAYING, System.currentTimeMillis() - traceStart)
                 val (queueIds, queueSongs) = readQueueFromController(mediaController)
-                AppLogger.verbose(
+                AppLogger.debug(
                     context,
                     "PlayerRepository",
                     "playAll 完成 countNow=${mediaController.mediaItemCount} queueIds=${queueIds.size} queueSongs=${queueSongs.size}",
@@ -907,15 +908,15 @@ object PlayerRepository {
         val mediaController = controller
         if (context == null || mediaController == null) {
             context?.let {
-                AppLogger.verbose(it, TAG, "playOne 等待播放服务连接，暂存请求 id=${song.id} title=${song.title}")
+                AppLogger.debug(it, TAG, "playOne 等待播放服务连接，暂存请求 id=${song.id} title=${song.title}")
             }
             pendingPlayAction = PendingPlayAction.PlayOne(song)
             context?.let(::connect)
             return
         }
-        AppLogger.verbose(context, TAG, "playOne 开始 id=${song.id} title=${song.title}")
+        AppLogger.debug(context, TAG, "playOne 开始 id=${song.id} title=${song.title}")
         if (!song.isReadableLocal(context)) {
-            Toast.makeText(context, "文件不存在或已被删除：${song.title}", Toast.LENGTH_LONG).show()
+            AppToast.show(context, "文件不存在或已被删除：${song.title}", AppToast.LONG)
             return
         }
         PlaybackHistoryStore.record(context, song)
@@ -925,7 +926,7 @@ object PlayerRepository {
         val trace = PlaybackTraceStore.begin(song.title, song.providerId.ifBlank { "local" })
         val existingIndex = findExistingQueueIndex(mediaController, song)
         if (existingIndex >= 0) {
-            AppLogger.verbose(context, "PlayerRepository", "playOne 队列已存在，跳转到 index=$existingIndex id=${song.id}")
+            AppLogger.debug(context, "PlayerRepository", "playOne 队列已存在，跳转到 index=$existingIndex id=${song.id}")
             val cached = AudioDecoderSupport.cachedPlayable(context, song)
             if (cached.playbackPath != song.playbackPath) {
                 SongRegistry.register(cached)
@@ -985,7 +986,7 @@ object PlayerRepository {
             mediaController.play()
             PlaybackTraceStore.status(trace, PlaybackTraceStore.Status.PLAYING, System.currentTimeMillis() - traceStart)
             val (queueIds, queueSongs) = readQueueFromController(mediaController)
-            AppLogger.verbose(
+            AppLogger.debug(
                 context,
                 "PlayerRepository",
                 "playOne 完成 addedIndex=$addedIndex countBefore=$countBefore countNow=${mediaController.mediaItemCount} queueIds=${queueIds.size} queueSongs=${queueSongs.size}",
@@ -1007,7 +1008,7 @@ object PlayerRepository {
             SongRegistry.registerAll(songs)
             mediaController.addMediaItems(songs.map { it.toMediaItem() })
             val (queueIds, queueSongs) = readQueueFromController(mediaController)
-            AppLogger.verbose(
+            AppLogger.debug(
                 context,
                 "PlayerRepository",
                 "addToQueue added=${songs.size} countNow=${mediaController.mediaItemCount} queueIds=${queueIds.size} queueSongs=${queueSongs.size}",
@@ -1025,7 +1026,7 @@ object PlayerRepository {
             val insertIndex = (mediaController.currentMediaItemIndex + 1)
                 .coerceIn(0, mediaController.mediaItemCount)
             mediaController.addMediaItems(insertIndex, listOf(song.toMediaItem()))
-            AppLogger.verbose(context, "PlayerRepository", "addToQueueNext song=${song.title} index=$insertIndex")
+            AppLogger.debug(context, "PlayerRepository", "addToQueueNext song=${song.title} index=$insertIndex")
             publish()
         }
     }
@@ -1142,7 +1143,7 @@ object PlayerRepository {
             else -> positionMs.coerceAtLeast(0L)
         }
         appContext?.let {
-            AppLogger.verbose(it, "PlayerRepository", "seekTo target=${target}ms currentPos=${controller.currentPosition} duration=${duration}")
+            AppLogger.debug(it, "PlayerRepository", "seekTo target=${target}ms currentPos=${controller.currentPosition} duration=${duration}")
         }
         controller.seekTo(target)
         publish()
@@ -1153,7 +1154,7 @@ object PlayerRepository {
         controller.seekToDefaultPosition(index)
         val newId = controller.currentMediaItem?.mediaId
         appContext?.let {
-            AppLogger.verbose(it, "PlayerRepository", "jumpTo index=$index newMediaId=$newId songFound=${newId?.toLongOrNull()?.let { SongRegistry.find(it) != null }}")
+            AppLogger.debug(it, "PlayerRepository", "jumpTo index=$index newMediaId=$newId songFound=${newId?.toLongOrNull()?.let { SongRegistry.find(it) != null }}")
         }
         publish()
     }
@@ -1167,7 +1168,7 @@ object PlayerRepository {
         } finally {
             suppressPublish = false
         }
-        AppLogger.verbose(appContext ?: return, "PlayerRepository", "removeFromQueue index=$index")
+        AppLogger.debug(appContext ?: return, "PlayerRepository", "removeFromQueue index=$index")
         publish()
     }
 
@@ -1181,7 +1182,7 @@ object PlayerRepository {
             suppressPublish = false
             suppressPersist = false
         }
-        AppLogger.verbose(appContext ?: return, "PlayerRepository", "clearQueue")
+        AppLogger.debug(appContext ?: return, "PlayerRepository", "clearQueue")
         publish()
     }
 
@@ -1279,7 +1280,7 @@ object PlayerRepository {
         val index = saved.currentIndex.coerceIn(songs.indices)
         // 旧存档可能存了 REPEAT_MODE_OFF(0)，这里归一为列表循环，和界面三种模式一致。
         val repeatMode = saved.repeatMode.coerceIn(1, 2)
-        AppLogger.verbose(context, "PlayerRepository", "restoreQueue count=${songs.size} index=$index position=${saved.positionMs}")
+        AppLogger.debug(context, "PlayerRepository", "restoreQueue count=${songs.size} index=$index position=${saved.positionMs}")
         suppressPersist = true
         try {
             mediaController.setMediaItems(

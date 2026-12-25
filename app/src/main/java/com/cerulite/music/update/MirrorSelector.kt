@@ -1,7 +1,6 @@
 package com.cerulite.music.update
 
 import android.content.Context
-import android.util.Log
 import com.cerulite.music.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -68,7 +67,7 @@ object MirrorSelector {
             val host = mirror.trim().trimEnd('/').lowercase(Locale.ROOT)
             if (hosts.add(host)) candidates.add(mirror)
         }
-        AppLogger.verbose(appContext, TAG, "candidates=${candidates.size} (dynamic=${dynamic.size})")
+        AppLogger.debug(appContext, TAG, "candidates=${candidates.size} (dynamic=${dynamic.size})")
 
         val probeDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PROBE_TIMEOUT_MS)
         val all = listOf("") + candidates
@@ -82,11 +81,11 @@ object MirrorSelector {
             others.filter { it.latencyMs != null }.sortedBy { it.latencyMs!! } +
             others.filter { it.latencyMs == null }
 
-        Log.d(
+        AppLogger.debug(
             TAG,
             "probeAll total=${System.currentTimeMillis() - started}ms load=${loadMs}ms probe=${System.currentTimeMillis() - started - loadMs}ms candidates=${candidates.size} ok=${sorted.count { it.latencyMs != null }}",
         )
-        AppLogger.verbose(
+        AppLogger.debug(
             appContext, TAG,
             "probe done -> ${sorted.joinToString { "${it.url.ifEmpty { "direct" }}=${it.latencyMs ?: "timeout"}ms" }}",
         )

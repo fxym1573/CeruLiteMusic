@@ -1,8 +1,9 @@
 package com.cerulite.music.data
 
+import com.cerulite.music.util.AppLogger
+
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -159,7 +160,7 @@ object ApeMacHeaderReader {
             durationMs = durationMs,
         )
     } catch (e: Exception) {
-        Log.w(TAG, "解析 MAC 头异常", e)
+        AppLogger.warn(TAG, "解析 MAC 头异常", e)
         null
     }
 

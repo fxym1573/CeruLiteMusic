@@ -66,7 +66,7 @@ object V3AudioCache {
         val final = File(dir(context), "$cacheKey.wav")
         if (!part.exists()) return
         if (part.length() < expectedBytes || part.length() <= 44) {
-            AppLogger.verbose(
+            AppLogger.warn(
                 context.applicationContext, TAG,
                 "落盘不完整已丢弃 key=$cacheKey bytes=${part.length()} expect=$expectedBytes",
             )
@@ -75,7 +75,7 @@ object V3AudioCache {
         }
         if (final.exists()) final.delete()
         if (part.renameTo(final)) {
-            AppLogger.verbose(
+            AppLogger.debug(
                 context.applicationContext, TAG,
                 "落盘完成 key=$cacheKey bytes=${final.length()}",
             )

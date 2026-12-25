@@ -32,14 +32,14 @@ internal class DecryptingDataSource(
             key.isNullOrBlank() -> null
             format.equals("cenc", ignoreCase = true) -> {
                 // 汽水 ISO BMFF CENC：按 cek 缓存解密器实例，seek/重开时复用已解析的 sample 表。
-                AppLogger.verbose(context, "CencDecrypt", "启用 CENC AES-128-CTR 流式解密 uri=$uri")
+                AppLogger.debug(context, "CencDecrypt", "启用 CENC AES-128-CTR 流式解密 uri=$uri")
                 CencStreamCipher.cached(key)
             }
             else -> QmcDecryptor.cipher(key)
         }
         active = cipher != null
         if (active && !format.equals("cenc", ignoreCase = true)) {
-            AppLogger.verbose(context, "QmcDecrypt", "启用 QMC v2 流式解密 uri=${dataSpec.uri}")
+            AppLogger.debug(context, "QmcDecrypt", "启用 QMC v2 流式解密 uri=${dataSpec.uri}")
         }
         return length
     }

@@ -40,7 +40,7 @@ object V3RuntimeState {
         if (url.isBlank() || !trimmed.matches(Regex("^[a-f0-9]{32}$"))) return
         if (cencKeys.size >= 64) cencKeys.clear()
         cencKeys[url] = trimmed
-        android.util.Log.i("V3RpcDispatcher", "汽水 CENC 密钥已缓存 url=${url.take(80)}")
+        AppLogger.info("V3RpcDispatcher", "汽水 CENC 密钥已缓存 url=${url.take(80)}")
     }
 
     fun cencKeyFor(url: String): String? = cencKeys[url]?.takeIf { it.isNotBlank() }
@@ -155,11 +155,11 @@ class V3RpcDispatcher(
             }
 
             "log.debug", "log.info", "log.warn", "log.error" -> {
-                AppLogger.verbose(context.applicationContext, TAG, params.optString("message", ""))
+                AppLogger.debug(context.applicationContext, TAG, params.optString("message", ""))
                 JSONObject().put("ok", true)
             }
             "ui.toast" -> {
-                AppLogger.verbose(context.applicationContext, TAG, "插件提示：${params.optString("message", "")}")
+                AppLogger.debug(context.applicationContext, TAG, "插件提示：${params.optString("message", "")}")
                 JSONObject().put("ok", true)
             }
             "ui.pluginUpdate.request" -> {
@@ -187,7 +187,7 @@ class V3RpcDispatcher(
                                     notes = notes,
                                 )
                             )
-                            AppLogger.verbose(
+                            AppLogger.debug(
                                 context.applicationContext,
                                 TAG,
                                 "插件 ${descriptor.name} 请求更新到 v$version",
@@ -223,7 +223,7 @@ class V3RpcDispatcher(
                 }.orEmpty()
                 if (providerId.isBlank()) throw IllegalArgumentException("providerId 不能为空")
                 V3RuntimeState.registerProvider(pluginId, providerId, methods)
-                AppLogger.verbose(context.applicationContext, TAG, "插件 ${descriptor.name} 注册 provider=$providerId methods=$methods")
+                AppLogger.debug(context.applicationContext, TAG, "插件 ${descriptor.name} 注册 provider=$providerId methods=$methods")
                 JSONObject().put("ok", true)
             }
             "actions.register" -> {
@@ -237,7 +237,7 @@ class V3RpcDispatcher(
                 val transformId = params.optString("id", "")
                 if (transformId.isNotBlank()) {
                     V3RuntimeState.registerTransform(pluginId, transformId)
-                    AppLogger.verbose(
+                    AppLogger.debug(
                         context.applicationContext,
                         TAG,
                         "插件 ${descriptor.name} 注册流变换 $transformId",
@@ -262,7 +262,7 @@ class V3RpcDispatcher(
                 val importerId = params.optString("id", "")
                 if (importerId.isBlank()) throw IllegalArgumentException("importerId 不能为空")
                 V3RuntimeState.registerImporter(pluginId, importerId)
-                AppLogger.verbose(context.applicationContext, TAG, "插件 ${descriptor.name} 注册 importer=$importerId")
+                AppLogger.debug(context.applicationContext, TAG, "插件 ${descriptor.name} 注册 importer=$importerId")
                 JSONObject().put("ok", true)
             }
 
