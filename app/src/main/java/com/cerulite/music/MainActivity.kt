@@ -27,7 +27,9 @@ import com.cerulite.music.ui.CeruLiteApp
 import com.cerulite.music.ui.screens.SplashScreen
 import com.cerulite.music.ui.theme.CeruLiteTheme
 import com.cerulite.music.update.ApkDownloader
+import com.cerulite.music.update.MirrorHubSource
 import com.cerulite.music.util.AppLogger
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : AppCompatActivity() {
     companion object {
@@ -56,6 +58,8 @@ class MainActivity : AppCompatActivity() {
         AudioQualityStore.restoreCache(applicationContext)
         // 在线更新安装完成后自动清理本次下载的 APK。
         Thread { runCatching { ApkDownloader.cleanupAfterInstall(applicationContext) } }.start()
+        // 后台预热 MirrorHub 节点清单（带 6 小时缓存），避免用户点「立即更新」时同步等清单拉取。
+        Thread { runBlocking { runCatching { MirrorHubSource.load(applicationContext) } } }.start()
         AppLogger.verbose(this, "MainActivity", "应用启动")
         // 尽早发起播放服务异步连接，避免用户进入歌单点播放时控制器尚未就绪。
         PlayerRepository.connect(applicationContext)

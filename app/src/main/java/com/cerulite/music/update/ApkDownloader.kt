@@ -17,6 +17,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * 下载更新 APK 到公共 Downloads/CeruLiteMusic/Update 目录，返回可授予系统安装器的 content:// Uri。
@@ -41,17 +43,21 @@ object ApkDownloader {
         fileName: String,
         onProgress: suspend (Progress) -> Unit,
         isCancelled: () -> Boolean,
+        expectedSha256: String = "",
     ): Uri = withContext(Dispatchers.IO) {
         require(url.isNotBlank()) { "Empty download URL" }
         val name = fileName.ifBlank { "cerulite-update.apk" }
+        val expected = expectedSha256.trim().lowercase(Locale.ROOT)
         // 下载新包前先清理更新目录中的历史 APK，避免公共下载目录不断堆积旧安装包。
         cleanupOldApks(context)
         val target = createTarget(context, name)
         var connection: HttpURLConnection? = null
         try {
+            val digest = if (expected.isNotEmpty()) MessageDigest.getInstance("SHA-256") else null
             target.outputStream.use { out ->
-                connection = URL(url).openConnection() as HttpURLConnection
-                connection?.apply {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                connection = conn
+                conn.apply {
                     requestMethod = "GET"
                     connectTimeout = 20_000
                     readTimeout = 30_000
@@ -59,10 +65,10 @@ object ApkDownloader {
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", USER_AGENT)
                 }
-                val code = connection?.responseCode ?: throw IOException("No response")
+                val code = conn.responseCode
                 if (code !in 200..299) throw IOException("HTTP $code")
-                val input = connection?.inputStream ?: throw IOException("Empty response body")
-                val total = connection?.contentLengthLong ?: -1L
+                val input = conn.inputStream ?: throw IOException("Empty response body")
+                val total = conn.contentLengthLong
                 val buffer = ByteArray(16 * 1024)
                 var downloaded = 0L
                 var lastEmit = 0L
@@ -72,6 +78,7 @@ object ApkDownloader {
                         val read = stream.read(buffer)
                         if (read < 0) break
                         out.write(buffer, 0, read)
+                        digest?.update(buffer, 0, read)
                         downloaded += read
                         val now = System.currentTimeMillis()
                         if (now - lastEmit >= 100) {
@@ -82,6 +89,14 @@ object ApkDownloader {
                 }
                 out.flush()
                 onProgress(progress(downloaded, total))
+            }
+            if (digest != null) {
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (actual != expected) {
+                    AppLogger.error(context.applicationContext, TAG, "SHA-256 校验失败: expected=$expected actual=$actual")
+                    throw IOException("APK 校验失败，与官方 SHA-256 不一致")
+                }
+                AppLogger.verbose(context.applicationContext, TAG, "SHA-256 校验通过: $actual")
             }
             finishTarget(context, target)
             AppLogger.verbose(context.applicationContext, TAG, "downloaded $name -> ${target.uri}")

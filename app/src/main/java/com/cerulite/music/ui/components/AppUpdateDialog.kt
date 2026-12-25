@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -58,6 +59,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.cerulite.music.BuildConfig
 import com.cerulite.music.update.ApkDownloader
 import com.cerulite.music.update.ApkInstaller
+import com.cerulite.music.update.MirrorHubSource
 import com.cerulite.music.update.MirrorSelector
 import com.cerulite.music.update.UpdateChecker
 import kotlinx.coroutines.CancellationException
@@ -81,11 +83,13 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
     var result by remember { mutableStateOf<UpdateChecker.Result?>(null) }
     var mirrors by remember { mutableStateOf<List<MirrorSelector.Mirror>>(emptyList()) }
     var selectedMirror by remember { mutableStateOf("") }
+    var activeMirror by remember { mutableStateOf("") }
     var probeDone by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<ApkDownloader.Progress?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var downloadUri by remember { mutableStateOf<Uri?>(null) }
     var cancelling by remember { mutableStateOf(false) }
+    var fromCache by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
 
@@ -112,8 +116,10 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
     LaunchedEffect(retryTick) {
         phase = Phase.Checking
         error = null
+        fromCache = false
         try {
             val r = UpdateChecker.checkLatest(context)
+            fromCache = r.fromCache
             if (r.downloadUrl.isBlank()) {
                 error = "最新版本暂无可供下载的 APK 安装包"
                 phase = Phase.Error
@@ -159,23 +165,50 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
         progress = null
         phase = Phase.Downloading
         downloadJob = scope.launch {
-            try {
-                val url = MirrorSelector.buildUrl(selectedMirror, r.downloadUrl)
-                val uri = ApkDownloader.download(
-                    context,
-                    url,
-                    r.downloadName,
-                    onProgress = { p -> withContext(Dispatchers.Main) { progress = p } },
-                    isCancelled = { cancelling },
-                )
-                downloadUri = uri
-                startInstall(uri, r.version)
-            } catch (e: CancellationException) {
-                phase = Phase.Found
-            } catch (e: Exception) {
-                error = e.message ?: "下载失败"
-                phase = Phase.Error
+            // 从用户选中的线路开始，失败后按测速顺序自动切换，最后兜底 GitHub 直连
+            val startIndex = mirrors.indexOfFirst { it.url == selectedMirror }
+            val ordered = LinkedHashSet<String>()
+            ordered.add(selectedMirror)
+            if (startIndex >= 0) {
+                mirrors.drop(startIndex + 1).filter { it.latencyMs != null }.forEach { ordered.add(it.url) }
+                mirrors.take(startIndex).filter { it.latencyMs != null }.forEach { ordered.add(it.url) }
+            } else {
+                mirrors.filter { it.latencyMs != null }.forEach { ordered.add(it.url) }
             }
+            ordered.add("")
+
+            var lastError: Exception? = null
+            for (candidate in ordered) {
+                if (cancelling) break
+                activeMirror = candidate
+                progress = null
+                try {
+                    val url = MirrorSelector.buildUrl(candidate, r.downloadUrl)
+                    val uri = ApkDownloader.download(
+                        context,
+                        url,
+                        r.downloadName,
+                        onProgress = { p -> withContext(Dispatchers.Main) { progress = p } },
+                        isCancelled = { cancelling },
+                        expectedSha256 = r.sha256,
+                    )
+                    downloadUri = uri
+                    startInstall(uri, r.version)
+                    return@launch
+                } catch (e: CancellationException) {
+                    phase = Phase.Found
+                    return@launch
+                } catch (e: Exception) {
+                    lastError = e
+                    com.cerulite.music.util.AppLogger.verbose(
+                        context.applicationContext,
+                        "AppUpdateDialog",
+                        "线路 ${candidate.ifEmpty { "direct" }} 下载失败: ${e.message}",
+                    )
+                }
+            }
+            error = lastError?.message ?: "下载失败"
+            phase = Phase.Error
         }
     }
 
@@ -220,9 +253,9 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
                     ) {
                         when (phase) {
                             Phase.Checking -> CheckingView()
-                            Phase.NoUpdate -> NoUpdateView(colors)
+                            Phase.NoUpdate -> NoUpdateView(colors, fromCache)
                             is Phase.Error -> ErrorView(error.orEmpty(), colors)
-                            Phase.Found -> result?.let { r -> FoundView(r = r, colors = colors) } ?: CheckingView()
+                            Phase.Found -> result?.let { r -> FoundView(r = r, colors = colors, fromCache = fromCache) } ?: CheckingView()
                             Phase.SelectingMirror -> MirrorPickerView(
                                 mirrors = mirrors,
                                 selectedMirror = selectedMirror,
@@ -231,7 +264,7 @@ fun AppUpdateDialog(onDismiss: () -> Unit) {
                                 colors = colors,
                             )
                             Phase.Downloading -> result?.let { r ->
-                                DownloadingView(r, progress, colors)
+                                DownloadingView(r, progress, activeMirror, colors)
                             } ?: CheckingView()
                             Phase.Installing -> InstallingView(colors)
                         }
@@ -269,7 +302,10 @@ private fun CheckingView() {
 }
 
 @Composable
-private fun NoUpdateView(colors: androidx.compose.material3.ColorScheme) {
+private fun NoUpdateView(
+    colors: androidx.compose.material3.ColorScheme,
+    fromCache: Boolean = false,
+) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -283,6 +319,10 @@ private fun NoUpdateView(colors: androidx.compose.material3.ColorScheme) {
             fontSize = 13.sp,
             color = colors.onSurfaceVariant,
         )
+        if (fromCache) {
+            Spacer(Modifier.height(8.dp))
+            Text("网络异常，显示上次检查结果", fontSize = 12.sp, color = colors.onSurfaceVariant)
+        }
     }
 }
 
@@ -299,8 +339,13 @@ private fun ErrorView(message: String, colors: androidx.compose.material3.ColorS
 private fun FoundView(
     r: UpdateChecker.Result,
     colors: androidx.compose.material3.ColorScheme,
+    fromCache: Boolean = false,
 ) {
     Text("发现新版本", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
+    if (fromCache) {
+        Spacer(Modifier.height(4.dp))
+        Text("网络异常，显示上次检查结果", fontSize = 12.sp, color = colors.onSurfaceVariant)
+    }
     Spacer(Modifier.height(12.dp))
     Column(
         modifier = Modifier
@@ -392,6 +437,31 @@ private fun MirrorPickerView(
                 Spacer(Modifier.height(8.dp))
             }
         }
+        MirrorHubAttribution(colors)
+    }
+}
+
+@Composable
+private fun MirrorHubAttribution(colors: androidx.compose.material3.ColorScheme) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clickable {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MirrorHubSource.ATTRIBUTION_URL)))
+                }
+            },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = MirrorHubSource.ATTRIBUTION_TEXT,
+            fontSize = 11.sp,
+            color = colors.onSurfaceVariant,
+            textDecoration = TextDecoration.Underline,
+        )
     }
 }
 
@@ -399,10 +469,22 @@ private fun MirrorPickerView(
 private fun DownloadingView(
     r: UpdateChecker.Result,
     progress: ApkDownloader.Progress?,
+    activeMirror: String,
     colors: androidx.compose.material3.ColorScheme,
 ) {
     Text("正在下载 ${r.tag}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(4.dp))
+    val mirrorName = if (activeMirror.isBlank()) {
+        "GitHub 直连"
+    } else {
+        activeMirror.trimEnd('/').removePrefix("https://").removePrefix("http://")
+    }
+    Text(
+        text = "线路：$mirrorName（失败自动切换）",
+        fontSize = 11.sp,
+        color = colors.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(12.dp))
     val pct = progress?.percent ?: -1
     if (pct >= 0) {
         LinearProgressIndicator(
