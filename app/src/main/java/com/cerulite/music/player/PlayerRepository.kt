@@ -1016,6 +1016,20 @@ object PlayerRepository {
         }
     }
 
+    /** 把单曲插入当前播放项之后作为「下一首播放」。 */
+    fun addToQueueNext(song: Song) {
+        val context = appContext ?: return
+        val mediaController = controller ?: return
+        scope.launch {
+            SongRegistry.registerAll(listOf(song))
+            val insertIndex = (mediaController.currentMediaItemIndex + 1)
+                .coerceIn(0, mediaController.mediaItemCount)
+            mediaController.addMediaItems(insertIndex, listOf(song.toMediaItem()))
+            AppLogger.verbose(context, "PlayerRepository", "addToQueueNext song=${song.title} index=$insertIndex")
+            publish()
+        }
+    }
+
     private fun fadeEnabled(): Boolean {
         val context = appContext ?: return false
         return PlayerSettings.isFadeEnabled(context)

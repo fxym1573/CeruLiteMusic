@@ -87,7 +87,11 @@ import com.cerulite.music.util.TimeUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerSheet(onClose: () -> Unit, initiallyShowQueue: Boolean = false) {
+fun PlayerSheet(
+    onClose: () -> Unit,
+    initiallyShowQueue: Boolean = false,
+    onOpenSongInfo: (Song) -> Unit = {},
+) {
     val context = LocalContext.current
     val store = remember { PlaylistStore(context) }
     val snapshot by PlayerRepository.state.observeAsState(PlayerRepository.Snapshot())
@@ -722,7 +726,10 @@ fun PlayerSheet(onClose: () -> Unit, initiallyShowQueue: Boolean = false) {
         }
     }
 
-    SongActionsDialog(song = menuSong, onDismiss = { menuSong = null })
+    SongActionsDialog(
+        song = menuSong,
+        onDismiss = { menuSong = null },
+    )
 
     if (showSourceSwitch) {
         song?.let { current ->

@@ -19,6 +19,8 @@ object PlayerSettings {
     private const val KEY_PLAYBACK_CACHE_PATH = "playback_cache_path"
     private const val KEY_NEXT_SONG_PRELOAD = "next_song_preload"
     private const val KEY_LOCAL_SCAN_MODE = "local_scan_mode"
+    private const val KEY_LOCAL_SONG_SORT_MODE = "local_song_sort_mode"
+    private const val KEY_LOCAL_HIDDEN_PATHS = "local_hidden_paths"
     private const val KEY_FFMPEG_ENABLED = "ffmpeg_enabled"
     private const val KEY_SEARCH_MAX_PAGES = "search_max_pages"
     private const val KEY_DESKTOP_LYRIC_ENABLED = "desktop_lyric_enabled"
@@ -238,6 +240,32 @@ object PlayerSettings {
 
     fun setLocalScanMode(context: Context, mode: Int) {
         prefs(context).edit().putInt(KEY_LOCAL_SCAN_MODE, mode.coerceIn(SCAN_MODE_BACKGROUND, SCAN_MODE_FULL)).apply()
+    }
+
+    fun getLocalSongSortMode(context: Context): SongSortMode {
+        val name = prefs(context).getString(KEY_LOCAL_SONG_SORT_MODE, null) ?: return SongSortMode.DATE_DESC
+        return runCatching { SongSortMode.valueOf(name) }.getOrNull()
+            ?.takeIf { it in SongSort.LOCAL_MODES }
+            ?: SongSortMode.DATE_DESC
+    }
+
+    fun setLocalSongSortMode(context: Context, mode: SongSortMode) {
+        prefs(context).edit().putString(KEY_LOCAL_SONG_SORT_MODE, mode.name).apply()
+    }
+
+    /** 从本地列表移除（不删除源文件）时记录的路径，避免下次扫描重新出现。 */
+    fun getLocalHiddenPaths(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_LOCAL_HIDDEN_PATHS, emptySet()).orEmpty()
+
+    fun hideLocalPath(context: Context, path: String) {
+        val key = path.trim().lowercase(java.util.Locale.ROOT)
+        if (key.isBlank()) return
+        prefs(context).edit().apply {
+            val current = getLocalHiddenPaths(context).toMutableSet()
+            current.add(key)
+            putStringSet(KEY_LOCAL_HIDDEN_PATHS, current)
+            apply()
+        }
     }
 
     fun getPlaybackCacheLimitBytes(context: Context): Long =

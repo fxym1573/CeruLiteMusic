@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.core.content.ContextCompat
 import com.cerulite.music.data.AppStyleStore
+import com.cerulite.music.data.AudioQualityStore
 import com.cerulite.music.data.BackupManager
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.PlayerSettings
@@ -41,13 +42,18 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Manifest.permission.READ_EXTERNAL_STORAGE
             }
-            if (result[storagePermission] == true) MusicRepository.scanAsync(this)
+            if (result[storagePermission] == true || granted(storagePermission)) {
+                MusicRepository.scanAsync(this)
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PrivateTemplateSource.initialize(applicationContext)
         BackupManager.repairStringSetPrefs(applicationContext)
+        // 先恢复上次扫描的本地歌曲与音质缓存，冷启动即可直接显示完整列表与音质图标，随后后台刷新。
+        MusicRepository.restoreCache(applicationContext)
+        AudioQualityStore.restoreCache(applicationContext)
         // 在线更新安装完成后自动清理本次下载的 APK。
         Thread { runCatching { ApkDownloader.cleanupAfterInstall(applicationContext) } }.start()
         AppLogger.verbose(this, "MainActivity", "应用启动")
@@ -109,8 +115,17 @@ class MainActivity : AppCompatActivity() {
         } else if (!granted(Manifest.permission.READ_EXTERNAL_STORAGE)) {
             needed += Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        if (needed.isEmpty()) MusicRepository.scanAsync(this) else permissionLauncher.launch(needed.toTypedArray())
+        // 音频权限已授予时（例如仅缺通知权限）无需等授权回调，直接开始后台刷新扫描。
+        if (needed.isEmpty() || granted(storagePermission())) MusicRepository.scanAsync(this)
+        if (needed.isNotEmpty()) permissionLauncher.launch(needed.toTypedArray())
     }
+
+    private fun storagePermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
 
     private fun granted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

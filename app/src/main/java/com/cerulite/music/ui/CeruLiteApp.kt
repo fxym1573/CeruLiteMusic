@@ -30,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import com.cerulite.music.ui.components.CapsuleTextButton
+import com.cerulite.music.ui.components.LocalSongInfoScreen
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.cerulite.music.R
 import com.cerulite.music.data.JsPluginRepository
+import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.QualityLabel
 import com.cerulite.music.data.PluginRankBoard
@@ -66,7 +68,7 @@ import com.cerulite.music.ui.components.PickerTarget
 import com.cerulite.music.ui.components.PlayerQueuePanel
 import com.cerulite.music.ui.components.rememberDirectoryPickerController
 import com.cerulite.music.ui.components.PluginUpdateDialog
-import com.cerulite.music.ui.components.SongActionsDialog
+import com.cerulite.music.ui.components.SongListItemActionsDialog
 import com.cerulite.music.ui.components.rememberSongs
 import com.cerulite.music.ui.screens.*
 import com.cerulite.music.ui.theme.AppTheme
@@ -127,6 +129,7 @@ fun CeruLiteApp() {
     var showCommunity by remember { mutableStateOf(false) }
     var pendingPlaylistId by remember { mutableStateOf<Long?>(null) }
     var actionSong by remember { mutableStateOf<Song?>(null) }
+    var editingSongInfo by remember { mutableStateOf<Song?>(null) }
     var pendingDownloadMismatch by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
     var downloadMismatchContinuation by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var pendingPluginUpdate by remember { mutableStateOf<V3PluginUpdateRequest?>(null) }
@@ -178,7 +181,7 @@ fun CeruLiteApp() {
             Column(
                 modifier = Modifier.background(palette.rootGradient.last()),
             ) {
-                if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showPersonalization && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showSelection && configPlugin == null && playlistTarget == null) {
+                if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showPersonalization && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showSelection && configPlugin == null && playlistTarget == null && editingSongInfo == null) {
                     CompactNavigationBar(
                         items = navItems,
                         selectedIndex = selectedTab,
@@ -222,7 +225,13 @@ fun CeruLiteApp() {
                         .blur(80.dp),
                 )
             }
-            if (playlistTarget != null) {
+            if (editingSongInfo != null) {
+                LocalSongInfoScreen(
+                    song = editingSongInfo!!,
+                    onBack = { editingSongInfo = null },
+                    onSaved = { MusicRepository.scanAsync(appContext) },
+                )
+            } else if (playlistTarget != null) {
                 val target = playlistTarget!!
                 PlaylistDetailScreen(
                     pluginId = target.pluginId,
@@ -473,7 +482,13 @@ fun CeruLiteApp() {
             shape = RoundedCornerShape(0.dp),
             dragHandle = null,
         ) {
-            PlayerSheet(onClose = closePlayer)
+            PlayerSheet(
+                onClose = closePlayer,
+                onOpenSongInfo = { info ->
+                    closePlayer()
+                    editingSongInfo = info
+                },
+            )
         }
     }
 
@@ -523,9 +538,10 @@ fun CeruLiteApp() {
         }
     }
 
-    SongActionsDialog(
+    SongListItemActionsDialog(
         song = actionSong,
         onDismiss = { actionSong = null },
+        onOpenSongInfo = { editingSongInfo = it },
         onDownloadFormatMismatch = { requested, actual, kbps ->
             val deferred = CompletableDeferred<Boolean>()
             withContext(Dispatchers.Main) {

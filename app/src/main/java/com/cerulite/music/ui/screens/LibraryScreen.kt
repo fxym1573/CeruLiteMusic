@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.data.AudioQualityInfo
 import com.cerulite.music.data.MusicRepository
+import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongSort
 import com.cerulite.music.data.SongSortMode
@@ -77,7 +78,7 @@ fun LibraryScreen(
     var selectedCategory by remember { mutableIntStateOf(0) }
     var showStoragePermissionDialog by remember { mutableStateOf(false) }
     val categories = listOf("歌曲", "歌手", "专辑", "文件夹")
-    var localSort by remember { mutableStateOf(SongSort(SongSortMode.DATE_ASC)) }
+    var localSort by remember { mutableStateOf(SongSort(PlayerSettings.getLocalSongSortMode(context))) }
     var showSortSheet by remember { mutableStateOf(false) }
     val displayedSongs = remember(songs, localSort) { localSort.apply(songs) }
     var expandedGroup by remember { mutableStateOf<String?>(null) }
@@ -328,6 +329,7 @@ fun LibraryScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 localSort = SongSort(mode)
+                                PlayerSettings.setLocalSongSortMode(context, mode)
                                 showSortSheet = false
                             },
                     ) {

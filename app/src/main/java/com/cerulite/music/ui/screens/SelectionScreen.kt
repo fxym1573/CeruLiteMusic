@@ -1,10 +1,12 @@
 package com.cerulite.music.ui.screens
 
+import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -100,13 +102,38 @@ fun SelectionScreen(
             toast("请先选择歌曲")
             return
         }
-        val uris = ArrayList<Uri>(selected.map { Uri.parse(it.uri) })
+        val uris = ArrayList<Uri>()
+        selected.forEach { song ->
+            val file = song.filePath.takeIf { it.isNotBlank() }?.let { File(it) }
+            if (file != null && file.isFile) {
+                runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                }.onSuccess { uris.add(it) }
+                    .onFailure { AppLogger.error(context, "SelectionScreen", "生成分享 Uri 失败 song=${song.title}", it) }
+            } else {
+                runCatching { Uri.parse(song.uri) }.getOrNull()
+                    ?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
+                    ?.let(uris::add)
+            }
+        }
+        if (uris.isEmpty()) {
+            toast("无法分享所选文件")
+            return
+        }
+        val clipData = ClipData.newUri(context.contentResolver, "本地音乐", uris.first())
+        uris.drop(1).forEach { clipData.addItem(ClipData.Item(it)) }
         val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "*/*"
+            type = "audio/*"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            this.clipData = clipData
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "分享本地文件"))
+        val chooser = Intent.createChooser(intent, "分享本地文件")
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { context.startActivity(chooser) }.onFailure {
+            AppLogger.error(context, "SelectionScreen", "分享本地文件失败", it)
+            toast("无法分享所选文件")
+        }
         onClose()
     }
 

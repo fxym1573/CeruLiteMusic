@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.MutableLiveData
 import com.cerulite.music.player.FFmpegInstaller
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -29,19 +31,89 @@ data class AudioQualityInfo(
 object AudioQualityStore {
     val updated = MutableLiveData(0)
     private val cache = ConcurrentHashMap<Long, AudioQualityInfo>()
+    private const val CACHE_FILE_NAME = "audio_quality_cache.json"
 
     fun peek(song: Song): AudioQualityInfo? = cache[song.id]
 
     fun snapshot(): Map<Long, AudioQualityInfo> = HashMap(cache)
 
+    /** 冷启动时同步恢复上次探测的音质信息，避免音质图标要等逐首探测后才出现。 */
+    fun restoreCache(context: Context) {
+        val file = File(context.filesDir, CACHE_FILE_NAME)
+        if (!file.isFile) return
+        var loaded = 0
+        runCatching {
+            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.optLong("id")
+                if (id == 0L) continue
+                cache[id] = AudioQualityInfo(
+                    format = obj.optString("format"),
+                    qualityLabel = obj.optString("qualityLabel", "未知"),
+                    bitrateKbps = obj.optInt("bitrateKbps"),
+                    sampleRateHz = obj.optInt("sampleRateHz"),
+                    channelCount = obj.optInt("channelCount"),
+                    bitDepth = obj.optInt("bitDepth"),
+                    bitrateEstimated = obj.optBoolean("bitrateEstimated"),
+                    source = obj.optString("source"),
+                    detail = obj.optString("detail"),
+                )
+                loaded++
+            }
+        }
+        if (loaded > 0) updated.postValue((updated.value ?: 0) + 1)
+    }
+
+    private fun saveCache(context: Context) {
+        runCatching {
+            val arr = JSONArray()
+            cache.forEach { (id, info) ->
+                arr.put(JSONObject().apply {
+                    put("id", id)
+                    put("format", info.format)
+                    put("qualityLabel", info.qualityLabel)
+                    put("bitrateKbps", info.bitrateKbps)
+                    put("sampleRateHz", info.sampleRateHz)
+                    put("channelCount", info.channelCount)
+                    put("bitDepth", info.bitDepth)
+                    put("bitrateEstimated", info.bitrateEstimated)
+                    put("source", info.source)
+                    put("detail", info.detail)
+                })
+            }
+            val tmp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
+            tmp.writeText(arr.toString(), Charsets.UTF_8)
+            val target = File(context.filesDir, CACHE_FILE_NAME)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
     fun ensure(context: Context, songs: List<Song>) {
         var changed = false
         songs.forEach { song ->
-            if (song.sourceType != SongSource.LOCAL || cache.containsKey(song.id)) return@forEach
+            if (song.sourceType != SongSource.LOCAL) return@forEach
+            val cached = cache[song.id]
+            // 已有有效探测结果时直接复用；仅对缺失或上次文件不可读的项重新探测。
+            if (cached != null && cached.source != "无本地文件") return@forEach
             cache[song.id] = AudioQualityInspector.inspect(context, song)
             changed = true
         }
-        if (changed) updated.postValue((updated.value ?: 0) + 1)
+        if (songs.isNotEmpty() && songs.all { it.sourceType == SongSource.LOCAL }) {
+            val currentIds = songs.map { it.id }.toSet()
+            val stale = cache.keys.filter { it !in currentIds }
+            if (stale.isNotEmpty()) {
+                stale.forEach { cache.remove(it) }
+                changed = true
+            }
+        }
+        if (changed) {
+            saveCache(context)
+            updated.postValue((updated.value ?: 0) + 1)
+        }
     }
 }
 
@@ -49,6 +121,15 @@ object AudioQualityInspector {
     fun inspect(context: Context, song: Song): AudioQualityInfo {
         val uri = dataSourceUri(song)
             ?: return AudioQualityInfo(qualityLabel = "未知", source = "无本地文件", detail = "无法定位本地文件")
+
+        val isApe = extensionFormat(song) == "ape"
+        val apeFile = if (isApe) {
+            song.filePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile }
+        } else null
+        val macHeader = if (isApe) {
+            apeFile?.let { ApeMacHeaderReader.read(it) }
+                ?: ApeMacHeaderReader.read(context, uri)
+        } else null
 
         var format = extensionFormat(song)
         var mime = ""
@@ -88,6 +169,14 @@ object AudioQualityInspector {
             runCatching { extractor.release() }
         }
 
+        // APE 的 MAC 头直接包含采样率、声道、位深，优先于 MediaExtractor 与 FFmpeg 探测
+        if (macHeader != null) {
+            format = "ape"
+            sampleRateHz = macHeader.sampleRateHz
+            channelCount = macHeader.channels
+            bitDepth = macHeader.bitsPerSample
+        }
+
         var ffmpegUsed = false
         if (needsFfmpeg(song, format, sampleRateHz, bitDepth)) {
             val probe = probeWithFfmpeg(context, song)
@@ -107,7 +196,8 @@ object AudioQualityInspector {
             if (metadataBitrate > 0) {
                 bitrateKbps = metadataBitrate
             } else {
-                bitrateKbps = estimateBitrate(song)
+                val effectiveDurationMs = song.durationMs.takeIf { it > 0L } ?: macHeader?.durationMs ?: 0L
+                bitrateKbps = estimateBitrate(song, effectiveDurationMs)
                 bitrateEstimated = bitrateKbps > 0
             }
         }
@@ -132,6 +222,7 @@ object AudioQualityInspector {
             bitDepth = bitDepth,
             bitrateEstimated = bitrateEstimated,
             source = when {
+                macHeader != null && !ffmpegUsed -> "APE MAC 头"
                 ffmpegUsed && mime.isNotBlank() -> "FFmpeg + Android MediaExtractor"
                 ffmpegUsed -> "FFmpeg"
                 mime.isNotBlank() -> "Android MediaExtractor"
@@ -162,6 +253,10 @@ object AudioQualityInspector {
 
     private fun needsFfmpeg(song: Song, format: String, sampleRateHz: Int, bitDepth: Int): Boolean {
         val ext = extensionFormat(song)
+        // MAC 头已提供完整 APE 参数时无需再启动 FFmpeg
+        if (ext == "ape" && format.equals("ape", ignoreCase = true) &&
+            sampleRateHz > 0 && bitDepth > 0
+        ) return false
         return ext in setOf("ape", "wma", "dsf", "dff", "alac", "mka") ||
             sampleRateHz <= 0 || bitDepth <= 0 || format.isBlank() || format == "未知"
     }
@@ -269,8 +364,8 @@ object AudioQualityInspector {
         }
     }
 
-    private fun estimateBitrate(song: Song): Int {
-        val seconds = song.durationMs / 1000.0
+    private fun estimateBitrate(song: Song, durationMs: Long = song.durationMs): Int {
+        val seconds = durationMs / 1000.0
         if (seconds <= 0.0 || song.fileSize <= 0L) return 0
         return (song.fileSize * 8.0 / seconds / 1000.0).roundToInt()
     }

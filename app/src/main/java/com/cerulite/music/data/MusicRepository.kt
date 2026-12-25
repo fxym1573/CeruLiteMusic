@@ -11,6 +11,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.lifecycle.MutableLiveData
 import com.cerulite.music.util.AppLogger
 import java.io.File
@@ -23,6 +25,8 @@ import java.util.concurrent.atomic.AtomicReference
 object MusicRepository {
     private const val UNKNOWN_ARTIST = "未知歌手"
     private const val UNKNOWN_ALBUM = "未知专辑"
+    // v2 只保存元数据整理完成的最终列表，与早期保存未整理列表的缓存隔离。
+    private const val CACHE_FILE_NAME = "local_songs_cache_v2.json"
 
     val updated = MutableLiveData(0)
     private val scanning = AtomicBoolean(false)
@@ -65,7 +69,7 @@ object MusicRepository {
                 root.walkTopDown().filter { file ->
                     file.isFile && file.extension.lowercase(Locale.ROOT) in AUDIO_EXTENSIONS
                 }.forEach { file ->
-                    if (isExcludedAudio(file.absolutePath)) return@forEach
+                    if (isExcludedAudio(context, file.absolutePath)) return@forEach
                     val name = file.name
                     val titleFromFile = name.substringBeforeLast('.')
                     val parsed = parseTitleArtist(titleFromFile)
@@ -97,11 +101,25 @@ object MusicRepository {
         "ape", "dsf", "dff", "alac", "mka",
     )
 
-    private fun isExcludedAudio(path: String): Boolean {
+    private fun isExcludedAudio(context: Context, path: String): Boolean {
         val lower = path.lowercase(Locale.ROOT)
         return lower.contains("call recordings") ||
             lower.contains("call%20recordings") ||
-            lower.contains("/recordings/call")
+            lower.contains("/recordings/call") ||
+            PlayerSettings.getLocalHiddenPaths(context).contains(lower)
+    }
+
+    /** 仅从本地列表移除单曲（不删除源文件），并持久化排除路径。 */
+    fun removeLocalSong(context: Context, song: Song) {
+        val identity = localFileIdentity(song)
+        val hiddenKey = song.filePath.ifBlank { song.uri.substringAfterLast('/') }
+        PlayerSettings.hideLocalPath(context, hiddenKey)
+        val remaining = cachedSongsRef.get().filterNot {
+            it.sourceType == SongSource.LOCAL &&
+                (localFileIdentity(it) == identity ||
+                    (it.filePath.isNotBlank() && it.filePath.equals(song.filePath, ignoreCase = true)))
+        }
+        publishSongs(context, remaining, "从列表移除《${song.title}》")
     }
 
     private fun scanFileSystem(context: Context, mediaStoreSongs: List<Song>): List<Song> {
@@ -121,7 +139,7 @@ object MusicRepository {
                 dir.walkTopDown().filter { file ->
                     file.isFile && file.extension.lowercase(Locale.ROOT) in AUDIO_EXTENSIONS
                 }.forEach { file ->
-                    if (isExcludedAudio(file.absolutePath)) return@forEach
+                    if (isExcludedAudio(context, file.absolutePath)) return@forEach
                     val path = file.absolutePath.lowercase(Locale.ROOT)
                     if (!knownFiles.add(path)) return@forEach
                     val name = file.name
@@ -163,6 +181,7 @@ object MusicRepository {
             "MusicRepository",
             "开始扫描 SDK=${Build.VERSION.SDK_INT} 音频权限=$audioGranted 目录=${ScanFoldersRepository.loadPaths(context).size} 整理模式=${if (fullOrganize) "完整整理" else "后台整理"}",
         )
+        val hasCachedList = cachedSongsRef.get().isNotEmpty()
         val useLegacyPath = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
         val projection = mutableListOf(
             MediaStore.Audio.Media._ID,
@@ -213,7 +232,7 @@ object MusicRepository {
                 } else {
                     resolveMediaStorePath(cursor, nameCol, relativeCol)
                 }
-                if (isExcludedAudio(filePath)) continue
+                if (isExcludedAudio(context, filePath)) continue
                 if (useLegacyPath && filePath.isNotBlank() && !File(filePath).isFile) {
                     AppLogger.verbose(context, "MusicRepository", "跳过失效歌曲《$title》：$filePath")
                     continue
@@ -247,8 +266,8 @@ object MusicRepository {
                     fileSize = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
                     coverUrl = coverUrl,
                 )
-                if (!fullOrganize && result.size % 30 == 0) {
-                    publishSongs(context, result.toList(), "扫描阶段性结果")
+                if (!fullOrganize && !hasCachedList && result.size % 30 == 0) {
+                    publishSongs(context, result.toList(), "扫描阶段性结果", saveToCache = false)
                 }
             }
         }
@@ -272,18 +291,150 @@ object MusicRepository {
             publishSongs(context, organized, "完整整理完成")
             organized
         } else {
-            // 后台整理：歌曲立即可用，随后分批补齐元数据并逐次刷新分类。
-            publishSongs(context, deduped, "后台整理首批结果")
-            enrichMetadata(
-                context,
-                deduped,
-                publishProgress = { snapshot -> publishSongs(context, snapshot, "后台整理阶段性结果") },
-            )
+            // 后台整理：首次扫描（无缓存）分批发布让用户尽快看到歌曲；
+            // 已有缓存时保持上次整理好的列表不动，等最终整理完成后一次性发布并写入缓存，
+            // 避免重启后数量重新走、歌曲信息回退成文件名。
+            val publishProgress: ((List<Song>) -> Unit)? = if (hasCachedList) {
+                null
+            } else {
+                { snapshot -> publishSongs(context, snapshot, "后台整理阶段性结果", saveToCache = false) }
+            }
+            val enriched = enrichMetadata(context, deduped, publishProgress)
+            publishSongs(context, enriched, "后台整理完成")
+            enriched
         }
     }
 
-    private fun publishSongs(context: Context, songs: List<Song>, reason: String) {
+    /** 冷启动时同步恢复上次扫描的本地歌曲，避免重启后列表为空、必须手动重新扫描才显示。 */
+    fun restoreCache(context: Context) {
+        // 进程内重建 Activity 时内存里已有更新后的列表，不要用磁盘缓存覆盖。
+        if (cachedSongsRef.get().isNotEmpty()) return
+        runCatching { File(context.filesDir, "local_songs_cache.json").delete() }
+        val file = File(context.filesDir, CACHE_FILE_NAME)
+        if (!file.isFile) return
+        val songs = runCatching {
+            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            (0 until arr.length()).mapNotNull { i ->
+                runCatching { arr.getJSONObject(i).toLocalSong() }.getOrNull()
+            }
+        }.getOrElse { emptyList() }
+        if (songs.isEmpty()) return
+        val visible = songs.filterNot { isExcludedAudio(context, it.filePath) }
+        if (visible.size != songs.size) saveCache(context, visible)
+        cachedSongsRef.set(visible)
+        updated.postValue((updated.value ?: 0) + 1)
+        AppLogger.verbose(context, "MusicRepository", "从缓存恢复 ${visible.size} 首本地歌曲")
+    }
+
+    private fun saveCache(context: Context, songs: List<Song>) {
+        runCatching {
+            val arr = JSONArray()
+            songs.filter { it.sourceType == SongSource.LOCAL }.forEach { song ->
+                arr.put(song.toJson())
+            }
+            val tmp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
+            tmp.writeText(arr.toString(), Charsets.UTF_8)
+            val target = File(context.filesDir, CACHE_FILE_NAME)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }.onFailure {
+            AppLogger.error(context, "MusicRepository", "保存本地歌曲缓存失败", it)
+        }
+    }
+
+    private fun Song.toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("artist", artist)
+        put("album", album)
+        put("albumId", albumId)
+        put("durationMs", durationMs)
+        put("uri", uri)
+        put("filePath", filePath)
+        put("dateAdded", dateAdded)
+        put("coverUrl", coverUrl)
+        put("sourceType", sourceType.name)
+        put("pluginId", pluginId)
+        put("providerId", providerId)
+        put("resourceRef", resourceRef)
+        put("quality", quality)
+        put("actualQuality", actualQuality)
+        put("resolvedUri", resolvedUri)
+        put("requestHeaders", requestHeaders)
+        put("decryptKey", decryptKey)
+        put("decryptFormat", decryptFormat)
+        put("expiresAt", expiresAt)
+        put("fileName", fileName)
+        put("fileSize", fileSize)
+        put("playbackPath", playbackPath)
+        put("availableQualities", JSONArray().apply {
+            availableQualities.forEach { q ->
+                put(JSONObject().apply {
+                    put("value", q.value)
+                    put("sizeBytes", q.sizeBytes)
+                    put("sizeLabel", q.sizeLabel)
+                    put("label", q.label)
+                })
+            }
+        })
+    }
+
+    private fun JSONObject.toLocalSong(): Song {
+        if (optString("sourceType", SongSource.LOCAL.name) != SongSource.LOCAL.name) {
+            error("non-local song")
+        }
+        val qualities = optJSONArray("availableQualities")
+        val available = if (qualities == null) emptyList() else (0 until qualities.length()).mapNotNull { i ->
+            runCatching {
+                qualities.getJSONObject(i).let { q ->
+                    SongQuality(
+                        value = q.optString("value"),
+                        sizeBytes = q.optLong("sizeBytes"),
+                        sizeLabel = q.optString("sizeLabel"),
+                        label = q.optString("label"),
+                    )
+                }
+            }.getOrNull()
+        }
+        return Song(
+            id = optLong("id"),
+            title = optString("title"),
+            artist = optString("artist"),
+            album = optString("album"),
+            albumId = optLong("albumId"),
+            durationMs = optLong("durationMs"),
+            uri = optString("uri"),
+            filePath = optString("filePath"),
+            dateAdded = optLong("dateAdded"),
+            coverUrl = if (isNull("coverUrl")) null else optString("coverUrl"),
+            sourceType = SongSource.LOCAL,
+            pluginId = optString("pluginId"),
+            providerId = optString("providerId"),
+            resourceRef = optString("resourceRef"),
+            quality = optString("quality"),
+            actualQuality = optString("actualQuality"),
+            resolvedUri = if (isNull("resolvedUri")) null else optString("resolvedUri"),
+            requestHeaders = optString("requestHeaders"),
+            decryptKey = optString("decryptKey"),
+            decryptFormat = optString("decryptFormat"),
+            expiresAt = optLong("expiresAt"),
+            availableQualities = available,
+            fileName = optString("fileName"),
+            fileSize = optLong("fileSize"),
+            playbackPath = optString("playbackPath"),
+        )
+    }
+
+    private fun publishSongs(context: Context, songs: List<Song>, reason: String, saveToCache: Boolean = true) {
+        val unchanged = songs == cachedSongsRef.get()
         cachedSongsRef.set(songs)
+        if (saveToCache) saveCache(context, songs)
+        if (unchanged) {
+            AppLogger.verbose(context, "MusicRepository", "$reason，与当前列表一致，跳过界面刷新")
+            return
+        }
         updated.postValue((updated.value ?: 0) + 1)
         AppLogger.verbose(context, "MusicRepository", "$reason，当前 ${songs.size} 首")
     }
@@ -344,7 +495,11 @@ object MusicRepository {
                         ?: meta.album.cleanTagValue()
                         ?: UNKNOWN_ALBUM
                 },
-                durationMs = song.durationMs.takeIf { it > 0L } ?: meta.durationMs,
+                durationMs = when {
+                    // APE 的 MAC 头直接给出精确采样数，优先级高于 MediaStore 的时长
+                    apeFile && meta.durationMs > 0L -> meta.durationMs
+                    else -> song.durationMs.takeIf { it > 0L } ?: meta.durationMs
+                },
             )
             if (enriched != song) {
                 current[index] = enriched
@@ -366,6 +521,7 @@ object MusicRepository {
         val artist: String = "",
         val album: String = "",
         val durationMs: Long = 0L,
+        val macHeader: ApeMacHeader? = null,
     )
 
     private fun readAudioMetadata(context: Context, uri: Uri, filePath: String = ""): AudioMetadata {
@@ -385,18 +541,31 @@ object MusicRepository {
             runCatching { retriever.release() }
         }
         // Android 的 MediaMetadataRetriever 通常无法解析 APE 标签，且 MediaStore 可能留下乱码标题，
-        // 对 .ape 文件直接以文件尾部的 APEv2 tag 为唯一元数据来源
+        // 对 .ape 文件直接以文件尾部的 APEv2 tag 为标签来源，以文件头 MAC 头为时长来源
         if (filePath.substringAfterLast('.').equals("ape", ignoreCase = true)) {
             val file = File(filePath)
-            if (file.isFile) {
-                val ape = ApeTagReader.read(file)
-                return AudioMetadata(
-                    title = ape.title?.cleanTagValue().orEmpty(),
-                    artist = ape.artist?.cleanTagValue().orEmpty(),
-                    album = ape.album?.cleanTagValue().orEmpty(),
-                    durationMs = meta.durationMs,
-                )
+            val macHeader = if (file.isFile) {
+                ApeMacHeaderReader.read(file)
+            } else {
+                ApeMacHeaderReader.read(context, uri)
             }
+            if (macHeader != null) {
+                AppLogger.verbose(
+                    context,
+                    "ApeMacHeaderReader",
+                    "解析 ${filePath.substringAfterLast('/')} MAC v${macHeader.versionLabel} 时长=${macHeader.durationMs}ms 采样率=${macHeader.sampleRateHz}Hz 位深=${macHeader.bitsPerSample}bit",
+                )
+            } else {
+                AppLogger.verbose(context, "ApeMacHeaderReader", "解析 MAC 头失败：$filePath")
+            }
+            val ape = if (file.isFile) ApeTagReader.read(file) else ApeTags(null, null)
+            return AudioMetadata(
+                title = ape.title?.cleanTagValue().orEmpty(),
+                artist = ape.artist?.cleanTagValue().orEmpty(),
+                album = ape.album?.cleanTagValue().orEmpty(),
+                durationMs = macHeader?.durationMs ?: meta.durationMs,
+                macHeader = macHeader,
+            )
         }
         return meta
     }
