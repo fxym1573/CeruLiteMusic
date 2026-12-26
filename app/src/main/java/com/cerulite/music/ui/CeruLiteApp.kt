@@ -109,6 +109,7 @@ fun CeruLiteApp() {
     var showDownloadManager by remember { mutableStateOf(false) }
     var showRanking by remember { mutableStateOf(false) }
     var showMoreSettings by remember { mutableStateOf(false) }
+    var audioDspVisible by remember { mutableStateOf(false) }
     val hostActivity = androidx.activity.compose.LocalActivity.current
     LaunchedEffect(Unit) {
         if (hostActivity?.intent?.getBooleanExtra("open_more_settings", false) == true) {
@@ -330,8 +331,12 @@ fun CeruLiteApp() {
                 PersonalizationScreen(onBack = { showPersonalization = false })
             } else if (showMoreSettings) {
                 MoreSettingsScreen(
-                    onBack = { showMoreSettings = false },
+                    onBack = {
+                        showMoreSettings = false
+                        audioDspVisible = false
+                    },
                     onOpenPlaybackCacheSettings = { showPlaybackCacheSettings = true },
+                    onAudioDspVisibilityChange = { audioDspVisible = it },
                 )
             } else if (configPlugin != null) {
                 PluginConfigScreen(
@@ -449,17 +454,20 @@ fun CeruLiteApp() {
                     )
                 }
             }
-            // 半透明迷你播放器悬浮在内容之上，可透出后面滚动的列表/卡片文字
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-            ) {
-                MiniPlayer(
-                    onClick = { showPlayer = true },
-                    onTogglePlay = { PlayerRepository.togglePlay() },
-                    onQueue = { showQueueSheet = true },
-                )
+            // 半透明迷你播放器悬浮在内容之上，可透出后面滚动的列表/卡片文字；
+            // 均衡器与音效页不显示迷你播放器
+            if (!audioDspVisible) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                ) {
+                    MiniPlayer(
+                        onClick = { showPlayer = true },
+                        onTogglePlay = { PlayerRepository.togglePlay() },
+                        onQueue = { showQueueSheet = true },
+                    )
+                }
             }
         }
     }

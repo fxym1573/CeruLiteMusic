@@ -114,6 +114,7 @@ private data class SettingSearchEntry(
 fun MoreSettingsScreen(
     onBack: () -> Unit,
     onOpenPlaybackCacheSettings: () -> Unit,
+    onAudioDspVisibilityChange: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -204,6 +205,7 @@ fun MoreSettingsScreen(
     val dialogAccent = Color(0xFF0284C7)
 
     // 新版信息架构：总览 / 分组详情 / 搜索
+    var showAudioDsp by remember { mutableStateOf(false) }
     var selectedGroup by remember { mutableStateOf<Int?>(null) }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -214,7 +216,7 @@ fun MoreSettingsScreen(
 
     val groups = listOf(
         SettingGroupInfo("下载设置", 8, Icons.Filled.Download, Color(0xFFE8F6EE), Color(0xFF12A868)),
-        SettingGroupInfo("播放与缓存", 14, Icons.Filled.PlayArrow, Color(0xFFEAF1FE), Color(0xFF3B7DD8)),
+        SettingGroupInfo("播放与缓存", 15, Icons.Filled.PlayArrow, Color(0xFFEAF1FE), Color(0xFF3B7DD8)),
         SettingGroupInfo("搜索设置", 2, Icons.Filled.Search, Color(0xFFF1ECFB), Color(0xFF8B5CF6)),
         SettingGroupInfo("桌面歌词", 9, Icons.Filled.Lyrics, Color(0xFFFFF2E6), Color(0xFFE8951A)),
         SettingGroupInfo("后台播放保护", 3, Icons.Filled.Shield, Color(0xFFFDECEC), Color(0xFFE5484D)),
@@ -240,6 +242,7 @@ fun MoreSettingsScreen(
         SettingSearchEntry(0, "下载设置", "另外下载歌曲封面文件", "同时保存同名 .jpg 封面文件", if (extraCover) "开" else "关"),
         SettingSearchEntry(0, "下载设置", "下载同名是否覆盖", "关闭后同名文件自动追加序号", if (overwriteSameName) "开" else "关"),
         SettingSearchEntry(0, "下载设置", "下载文件命名格式", "歌名-歌手 或 歌手-歌名", listOf("歌名-歌手", "歌手-歌名").getOrNull(renameMode).orEmpty()),
+        SettingSearchEntry(1, "播放与缓存", "均衡器与音效", "10 段均衡器、低音、平衡与响度均衡", "设置"),
         SettingSearchEntry(1, "播放与缓存", "其他应用播放声音时自动暂停", "修改后需要重启软件生效", if (autoPauseOnOtherAudio) "开" else "关"),
         SettingSearchEntry(1, "播放与缓存", "启用音频卸载", "省电，但部分设备播放无声", if (audioOffload) "开" else "关"),
         SettingSearchEntry(1, "播放与缓存", "显示蓝牙歌词", "推送歌词到蓝牙设备显示（测试版）", if (bluetoothLyric) "开" else "关"),
@@ -316,6 +319,10 @@ fun MoreSettingsScreen(
                 }
                 1 -> {
                     SectionLabel("播放行为")
+                    ClickableSetting("均衡器与音效", "10 段均衡器、低音增强、声道平衡与响度均衡", "设置") {
+                        showAudioDsp = true
+                        onAudioDspVisibilityChange(true)
+                    }
                     PlaybackSwitchSetting("其他应用播放声音时，自动暂停播放", "修改后需要重启软件生效；若被其他应用打断后无法继续播放，可关闭此项", autoPauseOnOtherAudio) {
                         autoPauseOnOtherAudio = it; PlayerSettings.setAutoPauseOnOtherAudio(context, it)
                     }
@@ -511,6 +518,12 @@ fun MoreSettingsScreen(
         searchQuery = ""
     }
 
+    if (showAudioDsp) {
+        AudioDspScreen(onBack = {
+            showAudioDsp = false
+            onAudioDspVisibilityChange(false)
+        })
+    } else {
     Scaffold(
         topBar = {
             if (searchActive) {
@@ -940,6 +953,7 @@ fun MoreSettingsScreen(
             },
             confirmButton = { CapsuleTextButton(onClick = { colorPickerTarget = 0 }) { Text("关闭", color = dialogAccent) } },
         )
+    }
     }
 }
 

@@ -19,16 +19,20 @@ import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.cerulite.music.MainActivity
 import com.cerulite.music.R
+import com.cerulite.music.data.AudioDspSettings
 import com.cerulite.music.data.PlayerSettings
+import com.cerulite.music.player.dsp.GlobalAudioEffectsProcessor
 import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongRegistry
 import com.cerulite.music.data.SongSource
@@ -45,6 +49,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        AudioDspSettings.init(this)
         PlaybackTraceStore.init(this)
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(this).apply {
@@ -285,13 +290,26 @@ class PlaybackService : MediaSessionService() {
             context: Context,
             enableFloatOutput: Boolean,
             enableAudioOutputPlaybackParams: Boolean,
-        ): AudioSink? = ResilientAudioSink(
-            DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                .build(),
-            service,
-        )
+        ): AudioSink? {
+            // 挂上自定义 AudioProcessor 后 Media3 不再使用音频卸载，默认设置中该项本就关闭。
+            // 链尾 Sonic 才做「处理完后 → 设备采样率」的转换，因此 192kHz/96kHz 高解析音源会
+            // 把原始采样率直接喂给 DSP；而 EQ 预衰减、HRIR 与混响 IR 均按 48kHz 标定，
+            // 高采样率下内核会被截断、IR 变短，故先用前置 Sonic 统一降到 48kHz 再进 DSP。
+            val preResampler = SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
+            val processorChain = DefaultAudioSink.DefaultAudioProcessorChain(
+                arrayOf(preResampler, GlobalAudioEffectsProcessor()),
+                SilenceSkippingAudioProcessor(),
+                SonicAudioProcessor(),
+            )
+            return ResilientAudioSink(
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessorChain(processorChain)
+                    .build(),
+                service,
+            )
+        }
     }
 
     @UnstableApi

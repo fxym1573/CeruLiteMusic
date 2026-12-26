@@ -7,6 +7,10 @@ on:
         description: 'Release Tag (v1.0.0)'
         required: true
         type: string
+      release-notes:
+        description: 'Optional release note override (single line)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -75,6 +79,11 @@ jobs:
         run: |
           {
             echo "## 发生了什么变化"
+            if [ -n "${{ inputs.release-notes }}" ]; then
+              echo "* ${{ inputs.release-notes }}"
+              echo ""
+              exit 0
+            fi
             # 取当前已存在的最新 tag（排除本次要发布的 tag）作为对比基点
             PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${{ inputs.release-tag }}$" | head -1 || true)
             if [ -n "$PREV_TAG" ]; then
