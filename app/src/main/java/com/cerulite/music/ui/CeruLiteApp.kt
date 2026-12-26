@@ -253,6 +253,18 @@ fun CeruLiteApp() {
                     onBack = { editingSongInfo = null },
                     onSaved = { MusicRepository.scanAsync(appContext) },
                 )
+            } else if (showSelection) {
+                // 批量操作优先级需高于在线歌单详情（playlistTarget）：
+                // 否则在线歌单点「批量操作」时仍停留在歌单页，必须关闭歌单才看得到选择界面。
+                // 关闭时不清 playlistTarget，可自然返回原歌单详情。
+                SelectionScreen(
+                    songs = selectionSongs ?: allSongsForSelection,
+                    allowFileActions = selectionAllowFileActions,
+                    onClose = {
+                        showSelection = false
+                        selectionSongs = null
+                    },
+                )
             } else if (playlistTarget != null) {
                 val target = playlistTarget!!
                 PlaylistDetailScreen(
@@ -367,15 +379,6 @@ fun CeruLiteApp() {
                     onPlayOne = playOne,
                     onSongMoreClick = { openSongActions(it) },
                     onOpenPlaylist = { openPlaylist(it) },
-                )
-            } else if (showSelection) {
-                SelectionScreen(
-                    songs = selectionSongs ?: allSongsForSelection,
-                    allowFileActions = selectionAllowFileActions,
-                    onClose = {
-                        showSelection = false
-                        selectionSongs = null
-                    },
                 )
             } else {
                 when (selectedTab) {

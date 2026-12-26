@@ -17,12 +17,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import com.cerulite.music.ui.theme.AppIcons
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,9 +37,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.data.MusicRepository
+import com.cerulite.music.data.Playlist
 import com.cerulite.music.data.PlaylistImporter
 import com.cerulite.music.data.PlaylistStore
 import com.cerulite.music.data.Song
+import com.cerulite.music.data.SongRegistry
 import com.cerulite.music.data.SongSource
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.ui.theme.Brand
@@ -52,8 +57,15 @@ fun SelectionScreen(
 ) {
     val context = LocalContext.current
     val store = remember { PlaylistStore(context) }
+    val scope = rememberCoroutineScope()
     var selectedIds by remember(initiallySelectedIds) { mutableStateOf(initiallySelectedIds) }
+    var localPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        localPlaylists = withContext(Dispatchers.IO) { store.playlists() }
+    }
 
     val allSelected = songs.isNotEmpty() && songs.all { it.id in selectedIds }
     val hasSelection = selectedIds.isNotEmpty()
@@ -68,21 +80,29 @@ fun SelectionScreen(
         AppToast.show(context, message, AppToast.SHORT)
     }
 
-    fun collectFavorites() {
+    fun addSelectedToPlaylist(target: Playlist) {
         val selected = selectedSongs()
         if (selected.isEmpty()) {
             toast("请先选择歌曲")
             return
         }
-        selected.forEach { song ->
-            if (song.sourceType == SongSource.PLUGIN) {
-                PlaylistImporter.fromSong(song)?.let { store.saveImportedSong(song.id, it.raw) }
+        scope.launch {
+            val refreshed = withContext(Dispatchers.IO) {
+                selected.forEach { song ->
+                    if (song.sourceType == SongSource.PLUGIN) {
+                        PlaylistImporter.fromSong(song)?.let { imported ->
+                            store.saveImportedSong(song.id, imported.raw)
+                        }
+                        SongRegistry.register(song)
+                    }
+                    store.add(target.id, song.id)
+                }
+                store.playlists()
             }
-            if (!store.contains(PlaylistStore.FAVORITES_ID, song.id)) {
-                store.add(PlaylistStore.FAVORITES_ID, song.id)
-            }
+            localPlaylists = refreshed
+            AppToast.show(context, "已加入《${target.name}》 ${selected.size} 首", AppToast.SHORT)
         }
-        toast("已收藏 ${selected.size} 首歌曲")
+        showAddToPlaylistDialog = false
         onClose()
     }
 
@@ -284,10 +304,10 @@ fun SelectionScreen(
                     ) { showDeleteConfirm = true }
                 }
                 SelectionAction(
-                    icon = Icons.Filled.FavoriteBorder,
-                    label = "收藏到歌单",
+                    icon = Icons.Filled.Add,
+                    label = "添加到歌单",
                     enabled = hasSelection,
-                ) { collectFavorites() }
+                ) { showAddToPlaylistDialog = true }
                 SelectionAction(
                     icon = Icons.AutoMirrored.Filled.QueueMusic,
                     label = "添加至播放列表",
@@ -317,6 +337,42 @@ fun SelectionScreen(
             dismissButton = {
                 CapsuleTextButton(onClick = { showDeleteConfirm = false }) {
                     Text("取消", color = Brand)
+                }
+            },
+        )
+    }
+
+    if (showAddToPlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddToPlaylistDialog = false },
+            title = { Text("添加到歌单") },
+            text = {
+                if (localPlaylists.isEmpty()) {
+                    Text("暂无本地歌单")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(localPlaylists) { target ->
+                            CapsuleTextButton(
+                                onClick = { addSelectedToPlaylist(target) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = target.name,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                CapsuleTextButton(onClick = { showAddToPlaylistDialog = false }) {
+                    Text("取消")
                 }
             },
         )

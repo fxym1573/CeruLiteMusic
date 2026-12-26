@@ -661,7 +661,7 @@ fun SongActionsDialog(
             onDismissRequest = { showPicker = false },
             title = { Text(stringResource(R.string.add_to_playlist)) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     playlists.forEach { playlist ->
                         CapsuleTextButton(
                             onClick = {
@@ -1223,7 +1223,7 @@ fun SongListItemActionsDialog(
             onDismissRequest = { showPicker = false },
             title = { Text(stringResource(R.string.add_to_playlist)) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     playlists.forEach { playlist ->
                         CapsuleTextButton(
                             onClick = {

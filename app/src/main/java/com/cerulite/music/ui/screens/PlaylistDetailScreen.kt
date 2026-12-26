@@ -538,7 +538,10 @@ fun PlaylistDetailScreen(
                 if (localPlaylists.isEmpty()) {
                     Text("暂无本地歌单")
                 } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         items(localPlaylists) { target ->
                             CapsuleTextButton(
                                 onClick = {
