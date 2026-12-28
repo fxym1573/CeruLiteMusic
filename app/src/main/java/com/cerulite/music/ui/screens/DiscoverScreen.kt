@@ -289,6 +289,7 @@ private fun DiscoverTopSection(
         Feature(Icons.Filled.EmojiEvents, R.string.home_rank, featureColors[1]),
         Feature(Icons.Filled.LibraryMusic, R.string.home_playlist_square, featureColors[2]),
         Feature(Icons.Filled.Groups, R.string.home_lab, featureColors[3]),
+        Feature(Icons.Filled.Movie, R.string.home_mv, featureColors[4]),
     )
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
@@ -300,9 +301,6 @@ private fun DiscoverTopSection(
                 color = colors.onBackground,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onMvClick) {
-                Icon(Icons.Filled.Movie, contentDescription = "在线 MV", tint = colors.onSurfaceVariant)
-            }
             IconButton(onClick = onHistoryClick) {
                 Icon(Icons.Filled.History, contentDescription = null, tint = colors.onSurfaceVariant)
             }
@@ -387,6 +385,7 @@ private fun DiscoverTopSection(
                         R.string.home_rank -> onRankingClick()
                         R.string.home_playlist_square -> onViewAllPlaylists()
                         R.string.home_lab -> onCommunityClick()
+                        R.string.home_mv -> onMvClick()
                     }
                 })
             }

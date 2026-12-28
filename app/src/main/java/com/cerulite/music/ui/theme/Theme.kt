@@ -308,6 +308,7 @@ private fun originalPalette(dark: Boolean): AppStylePalette {
             Color(0xFFF5A623),
             Color(0xFF3F7FE0),
             Color(0xFF9B59B6),
+            Color(0xFF12B5A6),
         ),
         rankCardColors = listOf(
             Color(0xFFFF6B6B),
@@ -380,6 +381,7 @@ private fun vibrantPalette(): AppStylePalette {
             Color(0xFFF0C68C),
             Color(0xFF9BC7EA),
             Color(0xFFD6B4E8),
+            Color(0xFF9BD8D4),
         ),
         rankCardColors = listOf(
             Color(0xFF9ED3C0),
@@ -454,6 +456,7 @@ private fun glassPalette(): AppStylePalette {
             Color(0xFF4F7CFF),
             Color(0xFFC4B5FD),
             Color(0xFF8C7CFF),
+            Color(0xFF4FD1C5),
         ),
         rankCardColors = listOf(
             Color(0xFF4F7CFF),
