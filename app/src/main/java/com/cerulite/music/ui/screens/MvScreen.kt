@@ -2,19 +2,24 @@ package com.cerulite.music.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -25,17 +30,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.cerulite.music.data.AppStyle
 import com.cerulite.music.data.MvRepository
 import com.cerulite.music.data.MvStore
 import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.util.AppLogger
 import com.cerulite.music.util.AppToast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,13 +54,23 @@ private const val TAB_SEARCH = 1
 private const val TAB_FAVORITES = 2
 private const val TAB_HISTORY = 3
 
-private val mvTabs = listOf("热门", "搜索", "收藏", "历史")
+private val searchSourceOrder = listOf(
+    MvRepository.MvSource.KG, // 小狗线路
+    MvRepository.MvSource.WY, // 小云线路
+    MvRepository.MvSource.KW, // 小窝线路
+    MvRepository.MvSource.TX, // 小绿线路
+)
+
+private fun formatCount(value: Double, unit: String): String {
+    val text = "%.1f".format(value)
+    return (if (text.endsWith(".0")) text.dropLast(2) else text) + unit
+}
 
 private fun formatPlayCount(count: Long?): String {
     val value = count ?: return ""
     return when {
-        value >= 100_000_000L -> "%.1f亿".format(value / 100_000_000.0)
-        value >= 10_000L -> "%.1f万".format(value / 10_000.0)
+        value >= 100_000_000L -> formatCount(value / 100_000_000.0, "亿")
+        value >= 10_000L -> formatCount(value / 10_000.0, "万")
         else -> value.toString()
     }
 }
@@ -63,7 +83,7 @@ private fun formatMvDuration(ms: Long?): String {
     return "%02d:%02d".format(minutes, seconds)
 }
 
-/** 在线 MV 发现页：热门 / 搜索（分平台）/ 收藏 / 观看历史。 */
+/** 在线 MV 发现页：顶部搜索框 + 热门 MV / 分线路搜索 / 收藏 / 观看历史。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MvScreen(
@@ -72,15 +92,16 @@ fun MvScreen(
     initialQuery: String? = null,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val palette = AppTheme.palette
-    val accent = if (AppTheme.style == com.cerulite.music.data.AppStyle.VIBRANT) palette.accentDark else palette.accent
+    val accent = if (AppTheme.style == AppStyle.VIBRANT) palette.accentDark else palette.accent
 
     var selectedTab by remember { mutableIntStateOf(if (initialQuery.isNullOrBlank()) TAB_HOT else TAB_SEARCH) }
     var query by remember { mutableStateOf(initialQuery.orEmpty()) }
     var submittedQuery by remember { mutableStateOf(initialQuery.orEmpty()) }
-    var selectedSources by remember { mutableStateOf(MvStore.getSearchSources(context)) }
+    var selectedSource by remember { mutableStateOf(MvStore.getSearchSource(context)) }
 
     var hotItems by remember { mutableStateOf<List<MvRepository.MvItem>>(emptyList()) }
     var hotPage by remember { mutableIntStateOf(1) }
@@ -140,7 +161,7 @@ fun MvScreen(
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    MvRepository.search(selectedSources, keyword, page)
+                    MvRepository.search(listOf(selectedSource), keyword, page)
                 }
                 searchItems = if (page == 1) result.items else searchItems + result.items.filter { item ->
                     searchItems.none { existing -> existing.key == item.key }
@@ -148,7 +169,7 @@ fun MvScreen(
                 searchPage = page
                 searchHasMore = result.hasMore && result.items.isNotEmpty()
             } catch (e: Exception) {
-                AppLogger.error("MvScreen", "搜索 MV 失败 keyword=$keyword page=$page", e)
+                AppLogger.error("MvScreen", "搜索 MV 失败 keyword=$keyword source=${selectedSource.key} page=$page", e)
                 if (page == 1) AppToast.show(context, "MV 搜索失败", AppToast.SHORT)
             } finally {
                 searchLoading = false
@@ -158,11 +179,25 @@ fun MvScreen(
 
     LaunchedEffect(Unit) { loadHot(1) }
 
-    LaunchedEffect(submittedQuery, selectedSources) {
+    // 输入后自动搜索，避免额外的「搜索」按钮；回车可立即提交。
+    LaunchedEffect(query) {
+        delay(350)
+        val trimmed = query.trim()
+        if (trimmed != submittedQuery) {
+            submittedQuery = trimmed
+            if (trimmed.isNotEmpty()) selectedTab = TAB_SEARCH
+        }
+    }
+
+    LaunchedEffect(submittedQuery, selectedSource) {
         searchItems = emptyList()
         searchPage = 1
         searchHasMore = false
         if (submittedQuery.isNotBlank()) loadSearch(1, submittedQuery)
+    }
+
+    LaunchedEffect(selectedTab) {
+        gridState.scrollToItem(0)
     }
 
     // 上拉到底部自动加载下一页
@@ -185,163 +220,208 @@ fun MvScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.onSurface)
             }
-            Text(
-                text = "在线 MV",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            if (selectedTab == TAB_HISTORY && historyItems.isNotEmpty()) {
-                IconButton(onClick = {
-                    MvStore.clearHistory(context)
-                    favoriteTick++
-                }) {
-                    Icon(Icons.Filled.DeleteOutline, contentDescription = "清空历史", tint = colors.onSurfaceVariant)
-                }
-            }
-        }
-
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            contentColor = accent,
-            divider = {},
-        ) {
-            mvTabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedTab == index,
-                    onClick = { selectedTab = index },
-                    text = {
-                        Text(
-                            text = title,
-                            fontSize = 14.sp,
-                            fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
-                )
-            }
-        }
-
-        if (selectedTab == TAB_SEARCH) {
-            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .weight(1f)
                     .height(44.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(colors.surfaceVariant.copy(alpha = 0.6f))
+                    .background(colors.surfaceVariant.copy(alpha = 0.65f))
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
                 Spacer(Modifier.width(8.dp))
-                androidx.compose.foundation.text.BasicTextField(
+                BasicTextField(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = colors.onSurface),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        focusManager.clearFocus()
+                        submittedQuery = query.trim()
+                        if (submittedQuery.isNotEmpty()) selectedTab = TAB_SEARCH
+                    }),
+                    textStyle = TextStyle(fontSize = 15.sp, color = colors.onSurface),
                     modifier = Modifier.weight(1f),
                     decorationBox = { inner ->
                         if (query.isEmpty()) {
-                            Text("搜索 MV / 歌手", fontSize = 14.sp, color = colors.onSurfaceVariant)
+                            Text("搜索 MV", fontSize = 15.sp, color = colors.onSurfaceVariant)
                         }
                         inner()
                     },
                 )
                 if (query.isNotEmpty()) {
-                    TextButton(onClick = { query = "" }) { Text("清空", fontSize = 12.sp) }
-                }
-                TextButton(onClick = { submittedQuery = query.trim() }) { Text("搜索", fontSize = 13.sp) }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MvRepository.MvSource.entries.forEach { source ->
-                    val selected = source in selectedSources
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            val next = if (selected) selectedSources - source else selectedSources + source
-                            if (next.isEmpty()) {
-                                AppToast.show(context, "至少保留一个搜索来源", AppToast.SHORT)
-                            } else {
-                                selectedSources = next
-                                MvStore.setSearchSources(context, next)
-                            }
-                        },
-                        label = { Text(source.label, fontSize = 12.sp) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-
-        if (selectedTab == TAB_HOT || selectedTab == TAB_SEARCH || selectedTab == TAB_FAVORITES || selectedTab == TAB_HISTORY) {
-            if (currentItems.isEmpty() && !currentLoading) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = when (selectedTab) {
-                            TAB_SEARCH -> if (submittedQuery.isBlank()) "输入关键词搜索 MV" else "没有找到相关 MV"
-                            TAB_FAVORITES -> "还没有收藏的 MV"
-                            TAB_HISTORY -> "还没有观看记录"
-                            else -> "暂无热门 MV"
-                        },
-                        color = colors.onSurfaceVariant,
-                        fontSize = 14.sp,
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    state = gridState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(currentItems, key = { it.key }) { mv ->
-                        MvCard(
-                            item = mv,
-                            isFavorite = favoriteItems.any { it.key == mv.key },
-                            onPlay = { onPlayMv(it) },
-                            onFavoriteToggle = {
-                                MvStore.toggleFavorite(context, it)
-                                favoriteTick++
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(colors.onSurfaceVariant.copy(alpha = 0.35f))
+                            .clickable {
+                                query = ""
+                                submittedQuery = ""
+                                focusManager.clearFocus()
                             },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "清空",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
-                    if (currentLoading || currentHasMore) {
-                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+                }
+            }
+        }
+
+        when (selectedTab) {
+            TAB_HOT -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "热门 MV",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { selectedTab = TAB_FAVORITES }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Filled.FavoriteBorder, contentDescription = "收藏的 MV", tint = colors.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { selectedTab = TAB_HISTORY }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Filled.History, contentDescription = "观看历史", tint = colors.onSurfaceVariant)
+                    }
+                }
+            }
+            TAB_SEARCH -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    searchSourceOrder.forEach { source ->
+                        val selected = source == selectedSource
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    selectedSource = source
+                                    MvStore.setSearchSource(context, source)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = source.lineName,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) accent else colors.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 10.dp),
+                            )
                             Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (currentLoading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        strokeWidth = 2.dp,
-                                        color = accent,
-                                    )
-                                } else {
-                                    Text("上拉加载更多", fontSize = 12.sp, color = colors.onSurfaceVariant)
-                                }
+                                modifier = Modifier
+                                    .height(2.dp)
+                                    .width(if (selected) 28.dp else 0.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(accent),
+                            )
+                        }
+                    }
+                }
+            }
+            TAB_FAVORITES, TAB_HISTORY -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (selectedTab == TAB_FAVORITES) "收藏的 MV" else "观看历史",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { selectedTab = TAB_HOT }) { Text("返回热门", fontSize = 13.sp) }
+                    if (selectedTab == TAB_HISTORY && historyItems.isNotEmpty()) {
+                        IconButton(onClick = {
+                            MvStore.clearHistory(context)
+                            favoriteTick++
+                        }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "清空历史", tint = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (currentItems.isEmpty() && !currentLoading) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when (selectedTab) {
+                        TAB_SEARCH -> if (submittedQuery.isBlank()) "输入关键词搜索 MV" else "没有找到相关 MV"
+                        TAB_FAVORITES -> "还没有收藏的 MV"
+                        TAB_HISTORY -> "还没有观看记录"
+                        else -> "暂无热门 MV"
+                    },
+                    color = colors.onSurfaceVariant,
+                    fontSize = 14.sp,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(currentItems, key = { it.key }) { mv ->
+                    MvCard(
+                        item = mv,
+                        showHotBadge = selectedTab == TAB_HOT,
+                        isFavorite = favoriteItems.any { it.key == mv.key },
+                        onPlay = { onPlayMv(it) },
+                        onFavoriteToggle = {
+                            MvStore.toggleFavorite(context, it)
+                            favoriteTick++
+                        },
+                    )
+                }
+                if (currentLoading || currentHasMore) {
+                    item(span = { GridItemSpan(2) }) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (currentLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = accent,
+                                )
+                            } else {
+                                Text("上拉加载更多", fontSize = 12.sp, color = colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -354,23 +434,21 @@ fun MvScreen(
 @Composable
 private fun MvCard(
     item: MvRepository.MvItem,
+    showHotBadge: Boolean,
     isFavorite: Boolean,
     onPlay: (MvRepository.MvItem) -> Unit,
     onFavoriteToggle: (MvRepository.MvItem) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceVariant.copy(alpha = 0.35f))
-            .clickable { onPlay(item) },
+        modifier = Modifier.clickable { onPlay(item) },
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .background(Color.Black.copy(alpha = 0.12f)),
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.10f)),
         ) {
             if (!item.cover.isNullOrBlank()) {
                 AsyncImage(
@@ -380,64 +458,108 @@ private fun MvCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            // 左上角：热门页红色 HOT，搜索/收藏/历史页蓝色线路标签
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (showHotBadge) Color(0xFFE03E3E) else Color(0xFF2B7DE9))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = if (showHotBadge) "HOT" else item.source.lineName,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            // 右上角收藏
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { onFavoriteToggle(item) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = "收藏",
+                    tint = if (isFavorite) Color(0xFFFF6B81) else Color.White,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            // 中央播放按钮
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.Black.copy(alpha = 0.42f)),
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            val playCount = formatPlayCount(item.playCount)
+            if (playCount.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(text = playCount, color = Color.White, fontSize = 10.sp)
+                }
             }
             val duration = formatMvDuration(item.durationMs)
             if (duration.isNotBlank()) {
                 Text(
                     text = duration,
                     color = Color.White,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.6f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-            IconButton(
-                onClick = { onFavoriteToggle(item) },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(32.dp)
-                    .padding(4.dp),
-            ) {
-                Icon(
-                    if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = "收藏",
-                    tint = if (isFavorite) Color(0xFFFF6B81) else Color.White,
-                    modifier = Modifier.size(20.dp),
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
         }
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
-            Text(
-                text = item.title,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            val meta = listOfNotNull(item.artist, formatPlayCount(item.playCount).ifBlank { null }, item.source.label)
-                .joinToString(" · ")
-            Text(
-                text = meta,
-                fontSize = 11.sp,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = item.title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = item.artist.orEmpty(),
+            fontSize = 12.sp,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

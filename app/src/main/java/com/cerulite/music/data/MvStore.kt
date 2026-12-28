@@ -11,6 +11,7 @@ object MvStore {
     private const val KEY_HISTORY = "history"
     private const val KEY_QUALITY = "quality"
     private const val KEY_SEARCH_SOURCES = "search_sources"
+    private const val KEY_SEARCH_SOURCE = "search_source"
     private const val MAX_HISTORY = 100
 
     private fun prefs(context: Context) =
@@ -89,6 +90,15 @@ object MvStore {
 
     fun setQuality(context: Context, quality: String) {
         prefs(context).edit().putString(KEY_QUALITY, quality).apply()
+    }
+
+    fun getSearchSource(context: Context): MvRepository.MvSource {
+        val key = prefs(context).getString(KEY_SEARCH_SOURCE, null) ?: return MvRepository.MvSource.KG
+        return MvRepository.MvSource.entries.firstOrNull { it.key == key } ?: MvRepository.MvSource.KG
+    }
+
+    fun setSearchSource(context: Context, source: MvRepository.MvSource) {
+        prefs(context).edit().putString(KEY_SEARCH_SOURCE, source.key).apply()
     }
 
     fun getSearchSources(context: Context): List<MvRepository.MvSource> {
