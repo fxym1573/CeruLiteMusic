@@ -1103,15 +1103,24 @@ object PlayerRepository {
         if (mediaController.isPlaying) {
             pause()
         } else {
-            wantToPlay = true
-            fadeIn()
-            mediaController.play()
-            // 慢解析后 READY 可能被重置为暂停，补一次保险。
-            handler.removeCallbacks(resumePlaybackRunnable)
-            handler.post(resumePlaybackRunnable)
+            resume()
         }
         publish()
     }
+
+    /** 恢复音乐播放；MV 等独立视频播放退出后用于恢复之前被暂停的音乐。 */
+    fun resume() {
+        val mediaController = controller ?: return
+        wantToPlay = true
+        fadeIn()
+        mediaController.play()
+        // 慢解析后 READY 可能被重置为暂停，补一次保险。
+        handler.removeCallbacks(resumePlaybackRunnable)
+        handler.post(resumePlaybackRunnable)
+        publish()
+    }
+
+    fun isCurrentlyPlaying(): Boolean = controller?.isPlaying == true
 
     fun next() {
         val mediaController = controller ?: return

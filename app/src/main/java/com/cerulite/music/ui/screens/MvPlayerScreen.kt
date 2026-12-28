@@ -1,0 +1,299 @@
+package com.cerulite.music.ui.screens
+
+import android.view.ViewGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.cerulite.music.data.MvRepository
+import com.cerulite.music.data.MvStore
+import com.cerulite.music.player.PlayerRepository
+import com.cerulite.music.util.AppLogger
+import com.cerulite.music.util.AppToast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 在线 MV 全屏播放页：使用独立于音乐服务的 ExoPlayer 实例，避免污染音乐队列/歌词/DSP。
+ * 进入时若音乐正在播放则暂停，退出后恢复。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MvPlayerScreen(
+    item: MvRepository.MvItem,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var wasMusicPlaying by remember { mutableStateOf(false) }
+    var isFavorite by remember { mutableStateOf(MvStore.isFavorite(context, item.key)) }
+    var loading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var qualities by remember { mutableStateOf<List<MvRepository.MvQualityInfo>>(emptyList()) }
+    var selectedQuality by remember { mutableStateOf(MvStore.getQuality(context)) }
+    var showQualityDialog by remember { mutableStateOf(false) }
+    var reloadTick by remember { mutableIntStateOf(0) }
+
+    val exoPlayer = remember {
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(MvRepository.USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .build()
+            .apply {
+                playWhenReady = true
+                repeatMode = Player.REPEAT_MODE_OFF
+            }
+    }
+
+    DisposableEffect(Unit) {
+        wasMusicPlaying = PlayerRepository.isCurrentlyPlaying()
+        if (wasMusicPlaying) PlayerRepository.pause()
+        onDispose {
+            exoPlayer.release()
+            if (wasMusicPlaying) PlayerRepository.resume()
+        }
+    }
+
+    suspend fun loadPlayUrl(qualityName: String?, keepPositionMs: Long = 0L) {
+        loading = true
+        errorMessage = null
+        try {
+            val list = withContext(Dispatchers.IO) { MvRepository.fetchQualities(item.source, item.id) }
+            qualities = list
+            val preferred = qualityName?.takeIf { name -> list.any { it.name == name } }
+                ?: list.firstOrNull()?.name
+            val chosen = preferred ?: MvStore.getQuality(context)
+            selectedQuality = chosen
+            val url = withContext(Dispatchers.IO) {
+                MvRepository.resolvePlayUrl(item.source, item.id, chosen, list)
+            }
+            if (url == null) {
+                errorMessage = "无法获取 MV 播放地址，请稍后重试"
+                exoPlayer.stop()
+                return
+            }
+            withContext(Dispatchers.Main) {
+                exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                exoPlayer.prepare()
+                if (keepPositionMs > 0L) exoPlayer.seekTo(keepPositionMs)
+                exoPlayer.play()
+            }
+            MvStore.addHistory(context, item)
+        } catch (e: Exception) {
+            AppLogger.error("MvPlayerScreen", "加载 MV 失败 ${item.title}", e)
+            errorMessage = e.message?.takeIf { it.isNotBlank() } ?: "加载 MV 失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(item.key, reloadTick) {
+        loadPlayUrl(MvStore.getQuality(context))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    player = exoPlayer
+                    useController = true
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    controllerShowTimeoutMs = 3500
+                    setShowNextButton(false)
+                    setShowPreviousButton(false)
+                }
+            },
+        )
+
+        // 顶部标题栏：渐变遮罩保证在亮色 MV 画面上仍可辨识。
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
+                    )
+                )
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = Color.White,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = listOfNotNull(item.artist, item.source.label).joinToString(" · "),
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = {
+                    isFavorite = MvStore.toggleFavorite(context, item)
+                    AppToast.show(context, if (isFavorite) "已收藏 MV" else "已取消收藏", AppToast.SHORT)
+                }) {
+                    Icon(
+                        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = "收藏",
+                        tint = if (isFavorite) Color(0xFFFF6B81) else Color.White,
+                    )
+                }
+                IconButton(onClick = { showQualityDialog = true }) {
+                    Icon(Icons.Filled.Tune, contentDescription = "画质", tint = Color.White)
+                }
+            }
+        }
+
+        if (loading || errorMessage != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (loading) 0.35f else 0.72f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(color = Color.White)
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(24.dp),
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .clickable { reloadTick++ }
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text("重试", color = Color.White, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQualityDialog) {
+        AlertDialog(
+            onDismissRequest = { showQualityDialog = false },
+            title = { Text("选择画质") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (qualities.isEmpty()) {
+                        Text(
+                            text = "暂无可用画质信息",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
+                        )
+                    } else {
+                        qualities.forEach { quality ->
+                            val selected = quality.name == selectedQuality
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        showQualityDialog = false
+                                        if (quality.name != selectedQuality) {
+                                            MvStore.setQuality(context, quality.name)
+                                            val pos = exoPlayer.currentPosition
+                                            scope.launch { loadPlayUrl(quality.name, pos) }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = quality.name,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!quality.sizeText.isNullOrBlank()) {
+                                    Text(
+                                        text = quality.sizeText,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQualityDialog = false }) { Text("关闭") }
+            },
+        )
+    }
+}

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.*
@@ -67,6 +68,7 @@ fun DiscoverScreen(
     onSongMoreClick: (Song) -> Unit,
     onCommunityClick: () -> Unit = {},
     onHistoryClick: () -> Unit = {},
+    onMvClick: () -> Unit = {},
     onOpenSourceConfig: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -135,6 +137,7 @@ fun DiscoverScreen(
             onPlatformSelected = { selectedPlatformId = it },
             onSearchClick = onSearchClick,
             onHistoryClick = onHistoryClick,
+            onMvClick = onMvClick,
             onDownloadClick = onDownloadClick,
             onRankingClick = { requireSource(onRankingClick) },
             onViewAllPlaylists = { requireSource(onViewAllPlaylists) },
@@ -271,6 +274,7 @@ private fun DiscoverTopSection(
     onPlatformSelected: (String) -> Unit,
     onSearchClick: (String?) -> Unit,
     onHistoryClick: () -> Unit,
+    onMvClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onRankingClick: () -> Unit,
     onViewAllPlaylists: () -> Unit,
@@ -296,6 +300,9 @@ private fun DiscoverTopSection(
                 color = colors.onBackground,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onMvClick) {
+                Icon(Icons.Filled.Movie, contentDescription = "在线 MV", tint = colors.onSurfaceVariant)
+            }
             IconButton(onClick = onHistoryClick) {
                 Icon(Icons.Filled.History, contentDescription = null, tint = colors.onSurfaceVariant)
             }

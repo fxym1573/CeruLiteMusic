@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.cerulite.music.R
 import com.cerulite.music.data.JsPluginRepository
+import com.cerulite.music.data.MvRepository
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.PlaylistStore
@@ -131,6 +132,13 @@ fun CeruLiteApp() {
     var showHistory by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
     var showCommunity by remember { mutableStateOf(false) }
+    var showMv by remember { mutableStateOf(false) }
+    var mvInitialQuery by remember { mutableStateOf<String?>(null) }
+    var activeMv by remember { mutableStateOf<MvRepository.MvItem?>(null) }
+    fun openMvSearch(query: String? = null) {
+        mvInitialQuery = query
+        showMv = true
+    }
     var pendingPlaylistId by remember { mutableStateOf<Long?>(null) }
     var actionSong by remember { mutableStateOf<Song?>(null) }
     // 仅「歌单」页自建歌单详情内点更多时非空；用于显示「从歌单移除」并定位目标歌单
@@ -219,7 +227,7 @@ fun CeruLiteApp() {
             Column(
                 modifier = Modifier.background(palette.rootGradient.last()),
             ) {
-                if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showPersonalization && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showSelection && configPlugin == null && playlistTarget == null && editingSongInfo == null) {
+                if (!showSearch && !showDownloadManager && !showRanking && !showMoreSettings && !showPlaybackCacheSettings && !showPersonalization && !showSourceConfig && !showLocalSearch && !showFavorites && !showHistory && !showBackup && !showCommunity && !showMv && activeMv == null && !showSelection && configPlugin == null && playlistTarget == null && editingSongInfo == null) {
                     CompactNavigationBar(
                         items = navItems,
                         selectedIndex = selectedTab,
@@ -383,6 +391,12 @@ fun CeruLiteApp() {
                         SongRegistry.find(id)?.let { playOne(it) }
                     },
                 )
+            } else if (showMv) {
+                MvScreen(
+                    onBack = { showMv = false },
+                    onPlayMv = { activeMv = it },
+                    initialQuery = mvInitialQuery,
+                )
             } else if (showBackup) {
                 BackupScreen(onBack = { showBackup = false })
             } else if (showHistory) {
@@ -429,6 +443,7 @@ fun CeruLiteApp() {
                         onPlayOne = playOne,
                         onSongMoreClick = { openSongActions(it) },
                         onHistoryClick = { showHistory = true },
+                        onMvClick = { openMvSearch() },
                         onOpenSourceConfig = { showSourceConfig = true },
                     )
                     1 -> PlaylistsScreen(
@@ -471,7 +486,7 @@ fun CeruLiteApp() {
             }
             // 半透明迷你播放器悬浮在内容之上，可透出后面滚动的列表/卡片文字；
             // 均衡器与音效页不显示迷你播放器
-            if (!audioDspVisible) {
+            if (!audioDspVisible && activeMv == null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -485,6 +500,11 @@ fun CeruLiteApp() {
                 }
             }
         }
+    }
+
+    // 全屏 MV 播放页覆盖整个应用（含导航栏与迷你播放器），并在退出后恢复音乐播放。
+    activeMv?.let { mv ->
+        MvPlayerScreen(item = mv, onBack = { activeMv = null })
     }
 
     val closePlayer: () -> Unit = {
@@ -595,6 +615,11 @@ fun CeruLiteApp() {
             actionSongPlaylistId = null
         },
         onOpenSongInfo = { editingSongInfo = it },
+        onSearchMv = { song ->
+            val keyword = listOfNotNull(song.title.takeIf { it.isNotBlank() }, song.artist.takeIf { it.isNotBlank() })
+                .joinToString(" ")
+            openMvSearch(keyword)
+        },
         onRemoveFromPlaylist = actionSongPlaylistId?.let { playlistId ->
             {
                 val target = actionSong

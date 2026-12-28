@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
@@ -847,6 +848,8 @@ fun SongListItemActionsDialog(
     onDismiss: () -> Unit,
     onDownloadFormatMismatch: suspend (String, String, Int) -> Boolean = { _, _, _ -> true },
     onOpenSongInfo: (Song) -> Unit = {},
+    /** 在线歌曲点击「看 MV」后打开 MV 搜索页并预填歌名/歌手。 */
+    onSearchMv: (Song) -> Unit = {},
     /** 仅「我的歌单」详情内传入：在「关于」后显示「删除」，点击后把在线单曲移出当前歌单。 */
     onRemoveFromPlaylist: (() -> Unit)? = null,
 ) {
@@ -1297,7 +1300,7 @@ fun SongListItemActionsDialog(
 
             val removeFromPlaylist = onRemoveFromPlaylist
             val showRemoveFromPlaylist = song.sourceType != SongSource.LOCAL && removeFromPlaylist != null
-            val actionButtonWidth = if (showRemoveFromPlaylist) 48.dp else 52.dp
+            val actionButtonWidth = if (showRemoveFromPlaylist) 44.dp else 48.dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1305,6 +1308,10 @@ fun SongListItemActionsDialog(
                 if (song.sourceType != SongSource.LOCAL) {
                     ActionsGridButton(Icons.Filled.Download, stringResource(R.string.download), width = actionButtonWidth) { showDownloadQuality = true }
                     ActionsGridButton(Icons.Filled.ChatBubbleOutline, stringResource(R.string.comment), width = actionButtonWidth) { showComments = true }
+                    ActionsGridButton(Icons.Filled.Movie, "看 MV", width = actionButtonWidth) {
+                        onDismiss()
+                        onSearchMv(song)
+                    }
                 }
                 ActionsGridButton(AppIcons.PlayNext, "下一首播放", width = actionButtonWidth) {
                     PlayerRepository.addToQueueNext(song)
