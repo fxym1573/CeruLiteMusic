@@ -2,6 +2,8 @@ package com.cerulite.music.data
 
 import android.content.Context
 import android.net.Uri
+import com.cerulite.music.data.mv.MvContract
+import com.cerulite.music.data.mv.MvItem
 import com.cerulite.music.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,9 +27,10 @@ object MvDownloadExecutor {
 
     suspend fun download(
         context: Context,
-        item: MvRepository.MvItem,
+        item: MvItem,
         qualityName: String,
         url: String,
+        headers: Map<String, String> = emptyMap(),
         onProgress: DownloadProgressListener = { _, _, _ -> },
         isCancelled: () -> Boolean = { false },
     ): MvDownloadResult = withContext(Dispatchers.IO) {
@@ -46,7 +49,7 @@ object MvDownloadExecutor {
         val tempDir = File(context.cacheDir, "mv_download_tmp").apply { mkdirs() }
         val tempFile = File(tempDir, "mv_${System.currentTimeMillis()}.$extension")
         try {
-            val bytes = downloadToFile(tempFile, url, onProgress, isCancelled)
+            val bytes = downloadToFile(tempFile, url, headers, onProgress, isCancelled)
             if (bytes <= 0L) throw IllegalStateException("下载文件为空")
             val displayName = DownloadExecutor.uniqueName(context, settings, baseName, extension, SUB_DIR)
             val outputUri = DownloadExecutor.openOutput(
@@ -79,6 +82,7 @@ object MvDownloadExecutor {
     private fun downloadToFile(
         target: File,
         url: String,
+        headers: Map<String, String>,
         onProgress: DownloadProgressListener,
         isCancelled: () -> Boolean,
     ): Long {
@@ -86,8 +90,10 @@ object MvDownloadExecutor {
         connection.instanceFollowRedirects = true
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
-        connection.setRequestProperty("User-Agent", MvRepository.USER_AGENT)
-        connection.setRequestProperty("Referer", "https://music.haitangw.cc/")
+        connection.setRequestProperty("User-Agent", MvContract.DEFAULT_USER_AGENT)
+        headers.forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank()) connection.setRequestProperty(key, value)
+        }
         val total = connection.contentLengthLong.takeIf { it > 0L } ?: -1L
         var downloaded = 0L
         var lastBytes = 0L

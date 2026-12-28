@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.cerulite.music.R
 import com.cerulite.music.data.JsPluginRepository
-import com.cerulite.music.data.MvRepository
+import com.cerulite.music.data.mv.MvItem
 import com.cerulite.music.data.MusicRepository
 import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.PlaylistStore
@@ -134,7 +134,7 @@ fun CeruLiteApp() {
     var showCommunity by remember { mutableStateOf(false) }
     var showMv by remember { mutableStateOf(false) }
     var mvInitialQuery by remember { mutableStateOf<String?>(null) }
-    var activeMv by remember { mutableStateOf<MvRepository.MvItem?>(null) }
+    var activeMv by remember { mutableStateOf<MvItem?>(null) }
     fun openMvSearch(query: String? = null) {
         mvInitialQuery = query
         showMv = true

@@ -2,9 +2,11 @@ package com.cerulite.music.data.plugin.v3
 
 import android.content.Context
 import com.cerulite.music.data.JsPluginRepository
+import com.cerulite.music.data.mv.MvChannel
 import com.cerulite.music.util.AppLogger
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -33,6 +35,8 @@ object V3RuntimeState {
     private val actionIds = ConcurrentHashMap<String, MutableSet<String>>()
     private val importerIds = ConcurrentHashMap<String, MutableSet<String>>()
     private val transformIds = ConcurrentHashMap<String, MutableSet<String>>()
+    /** 已注册通用 MV 能力的插件及其线路（key -> label/lineName）。 */
+    private val mvChannels = ConcurrentHashMap<String, List<MvChannel>>()
     /** 汽水 CENC：播放地址 -> 16 字节 cek（32 位 hex），由沙箱 HTTP 响应层截获。 */
     private val cencKeys = ConcurrentHashMap<String, String>()
 
@@ -72,6 +76,14 @@ object V3RuntimeState {
         transformIds.getOrPut(pluginId) { mutableSetOf() }.add(transformId)
     }
 
+    fun registerMv(pluginId: String, channels: List<MvChannel>) {
+        mvChannels[pluginId] = channels
+    }
+
+    fun mvChannels(pluginId: String): List<MvChannel> = mvChannels[pluginId].orEmpty()
+
+    fun mvPlugins(): Set<String> = mvChannels.keys.toSet()
+
     fun transforms(pluginId: String): Set<String> = transformIds[pluginId]?.toSet() ?: emptySet()
 
     fun providers(pluginId: String): Set<String> = providerIds[pluginId]?.toSet() ?: emptySet()
@@ -93,6 +105,7 @@ object V3RuntimeState {
         actionIds.remove(pluginId)
         importerIds.remove(pluginId)
         transformIds.remove(pluginId)
+        mvChannels.remove(pluginId)
     }
 }
 
@@ -269,6 +282,28 @@ class V3RpcDispatcher(
                 if (importerId.isBlank()) throw IllegalArgumentException("importerId 不能为空")
                 V3RuntimeState.registerImporter(pluginId, importerId)
                 AppLogger.debug(context.applicationContext, TAG, "插件 ${descriptor.name} 注册 importer=$importerId")
+                JSONObject().put("ok", true)
+            }
+            "mv.register" -> {
+                val array = params.optJSONArray("channels") ?: JSONArray()
+                val channels = (0 until array.length()).mapNotNull { index ->
+                    val obj = array.optJSONObject(index) ?: return@mapNotNull null
+                    val key = obj.optString("key", "").trim()
+                    if (key.isBlank()) return@mapNotNull null
+                    val label = obj.optString("label", "").ifBlank { key }
+                    MvChannel(
+                        key = key,
+                        label = label,
+                        lineName = obj.optString("lineName", "").ifBlank { label },
+                        pluginId = pluginId,
+                        hasHot = obj.optBoolean("hot", false),
+                    )
+                }
+                V3RuntimeState.registerMv(pluginId, channels)
+                AppLogger.debug(
+                    context.applicationContext, TAG,
+                    "插件 ${descriptor.name} 注册 MV 能力 lines=${channels.map { it.key }}",
+                )
                 JSONObject().put("ok", true)
             }
 

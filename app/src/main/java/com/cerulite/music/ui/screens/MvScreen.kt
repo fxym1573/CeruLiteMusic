@@ -39,8 +39,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cerulite.music.data.AppStyle
-import com.cerulite.music.data.MvRepository
-import com.cerulite.music.data.MvStore
+import com.cerulite.music.data.mv.MvChannel
+import com.cerulite.music.data.mv.MvItem
+import com.cerulite.music.data.mv.MvManager
+import com.cerulite.music.data.mv.MvPage
+import com.cerulite.music.data.mv.MvStore
 import com.cerulite.music.ui.theme.AppTheme
 import com.cerulite.music.util.AppLogger
 import com.cerulite.music.util.AppToast
@@ -53,13 +56,6 @@ private const val TAB_HOT = 0
 private const val TAB_SEARCH = 1
 private const val TAB_FAVORITES = 2
 private const val TAB_HISTORY = 3
-
-private val searchSourceOrder = listOf(
-    MvRepository.MvSource.KG, // 小狗线路
-    MvRepository.MvSource.WY, // 小云线路
-    MvRepository.MvSource.KW, // 小窝线路
-    MvRepository.MvSource.TX, // 小绿线路
-)
 
 private fun formatCount(value: Double, unit: String): String {
     val text = "%.1f".format(value)
@@ -88,7 +84,7 @@ private fun formatMvDuration(ms: Long?): String {
 @Composable
 fun MvScreen(
     onBack: () -> Unit,
-    onPlayMv: (MvRepository.MvItem) -> Unit,
+    onPlayMv: (MvItem) -> Unit,
     initialQuery: String? = null,
 ) {
     val context = LocalContext.current
@@ -101,14 +97,15 @@ fun MvScreen(
     var selectedTab by remember { mutableIntStateOf(if (initialQuery.isNullOrBlank()) TAB_HOT else TAB_SEARCH) }
     var query by remember { mutableStateOf(initialQuery.orEmpty()) }
     var submittedQuery by remember { mutableStateOf(initialQuery.orEmpty()) }
-    var selectedSource by remember { mutableStateOf(MvStore.getSearchSource(context)) }
+    var channels by remember { mutableStateOf<List<MvChannel>>(emptyList()) }
+    var selectedChannel by remember { mutableStateOf<MvChannel?>(null) }
 
-    var hotItems by remember { mutableStateOf<List<MvRepository.MvItem>>(emptyList()) }
+    var hotItems by remember { mutableStateOf<List<MvItem>>(emptyList()) }
     var hotPage by remember { mutableIntStateOf(1) }
     var hotHasMore by remember { mutableStateOf(true) }
     var hotLoading by remember { mutableStateOf(false) }
 
-    var searchItems by remember { mutableStateOf<List<MvRepository.MvItem>>(emptyList()) }
+    var searchItems by remember { mutableStateOf<List<MvItem>>(emptyList()) }
     var searchPage by remember { mutableIntStateOf(1) }
     var searchHasMore by remember { mutableStateOf(false) }
     var searchLoading by remember { mutableStateOf(false) }
@@ -140,7 +137,7 @@ fun MvScreen(
         hotLoading = true
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { MvRepository.fetchHot(page) }
+                val result = withContext(Dispatchers.IO) { MvManager.hot(context, page) }
                 hotItems = if (page == 1) result.items else hotItems + result.items.filter { item ->
                     hotItems.none { existing -> existing.key == item.key }
                 }
@@ -156,12 +153,13 @@ fun MvScreen(
     }
 
     fun loadSearch(page: Int, keyword: String) {
-        if (searchLoading || keyword.isBlank() || (page > 1 && !searchHasMore)) return
+        val channel = selectedChannel
+        if (searchLoading || channel == null || keyword.isBlank() || (page > 1 && !searchHasMore)) return
         searchLoading = true
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    MvRepository.search(listOf(selectedSource), keyword, page)
+                val result: MvPage = withContext(Dispatchers.IO) {
+                    MvManager.search(context, channel, keyword, page)
                 }
                 searchItems = if (page == 1) result.items else searchItems + result.items.filter { item ->
                     searchItems.none { existing -> existing.key == item.key }
@@ -169,7 +167,7 @@ fun MvScreen(
                 searchPage = page
                 searchHasMore = result.hasMore && result.items.isNotEmpty()
             } catch (e: Exception) {
-                AppLogger.error("MvScreen", "搜索 MV 失败 keyword=$keyword source=${selectedSource.key} page=$page", e)
+                AppLogger.error("MvScreen", "搜索 MV 失败 keyword=$keyword channel=${channel.key} page=$page", e)
                 if (page == 1) AppToast.show(context, "MV 搜索失败", AppToast.SHORT)
             } finally {
                 searchLoading = false
@@ -177,7 +175,11 @@ fun MvScreen(
         }
     }
 
-    LaunchedEffect(Unit) { loadHot(1) }
+    LaunchedEffect(Unit) {
+        channels = MvManager.channels(context)
+        selectedChannel = MvStore.getSearchChannel(context, channels)
+        loadHot(1)
+    }
 
     // 输入后自动搜索，避免额外的「搜索」按钮；回车可立即提交。
     LaunchedEffect(query) {
@@ -189,7 +191,7 @@ fun MvScreen(
         }
     }
 
-    LaunchedEffect(submittedQuery, selectedSource) {
+    LaunchedEffect(submittedQuery, selectedChannel) {
         searchItems = emptyList()
         searchPage = 1
         searchHasMore = false
@@ -315,19 +317,20 @@ fun MvScreen(
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    searchSourceOrder.forEach { source ->
-                        val selected = source == selectedSource
+                    channels.forEach { channel ->
+                        val selected = selectedChannel?.key == channel.key &&
+                            selectedChannel?.pluginId == channel.pluginId
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable {
-                                    selectedSource = source
-                                    MvStore.setSearchSource(context, source)
+                                    selectedChannel = channel
+                                    MvStore.setSearchChannel(context, channel)
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = source.lineName,
+                                text = channel.lineName,
                                 fontSize = 14.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selected) accent else colors.onSurfaceVariant,
@@ -378,7 +381,11 @@ fun MvScreen(
             ) {
                 Text(
                     text = when (selectedTab) {
-                        TAB_SEARCH -> if (submittedQuery.isBlank()) "输入关键词搜索 MV" else "没有找到相关 MV"
+                        TAB_SEARCH -> when {
+                            submittedQuery.isBlank() -> "输入关键词搜索 MV"
+                            channels.isEmpty() -> "暂无可用 MV 线路（请启用支持 MV 的音源插件）"
+                            else -> "没有找到相关 MV"
+                        }
                         TAB_FAVORITES -> "还没有收藏的 MV"
                         TAB_HISTORY -> "还没有观看记录"
                         else -> "暂无热门 MV"
@@ -397,8 +404,12 @@ fun MvScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(currentItems, key = { it.key }) { mv ->
+                    val channelLabel = channels.firstOrNull {
+                        it.key == mv.sourceKey && (mv.pluginId.isBlank() || it.pluginId == mv.pluginId)
+                    }?.lineName ?: mv.sourceKey
                     MvCard(
                         item = mv,
+                        channelLabel = channelLabel,
                         showHotBadge = selectedTab == TAB_HOT,
                         isFavorite = favoriteItems.any { it.key == mv.key },
                         onPlay = { onPlayMv(it) },
@@ -433,11 +444,12 @@ fun MvScreen(
 
 @Composable
 private fun MvCard(
-    item: MvRepository.MvItem,
+    item: MvItem,
+    channelLabel: String,
     showHotBadge: Boolean,
     isFavorite: Boolean,
-    onPlay: (MvRepository.MvItem) -> Unit,
-    onFavoriteToggle: (MvRepository.MvItem) -> Unit,
+    onPlay: (MvItem) -> Unit,
+    onFavoriteToggle: (MvItem) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -468,7 +480,7 @@ private fun MvCard(
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             ) {
                 Text(
-                    text = if (showHotBadge) "HOT" else item.source.lineName,
+                    text = if (showHotBadge) "HOT" else channelLabel,
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,

@@ -39,8 +39,11 @@ import com.cerulite.music.data.DownloadStatus
 import com.cerulite.music.data.DownloadStore
 import com.cerulite.music.data.DownloadTask
 import com.cerulite.music.data.MvDownloadExecutor
-import com.cerulite.music.data.MvRepository
-import com.cerulite.music.data.MvStore
+import com.cerulite.music.data.mv.MvContract
+import com.cerulite.music.data.mv.MvItem
+import com.cerulite.music.data.mv.MvManager
+import com.cerulite.music.data.mv.MvQuality
+import com.cerulite.music.data.mv.MvStore
 import com.cerulite.music.player.PlayerRepository
 import com.cerulite.music.util.AppLogger
 import com.cerulite.music.util.AppToast
@@ -55,7 +58,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MvPlayerScreen(
-    item: MvRepository.MvItem,
+    item: MvItem,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -64,19 +67,24 @@ fun MvPlayerScreen(
     var isFavorite by remember { mutableStateOf(MvStore.isFavorite(context, item.key)) }
     var loading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var qualities by remember { mutableStateOf<List<MvRepository.MvQualityInfo>>(emptyList()) }
+    var qualities by remember { mutableStateOf<List<MvQuality>>(emptyList()) }
+    var channelLabel by remember { mutableStateOf(item.sourceKey) }
     var selectedQuality by remember { mutableStateOf(MvStore.getQuality(context)) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var downloadQuality by remember { mutableStateOf(MvStore.getQuality(context)) }
     var reloadTick by remember { mutableIntStateOf(0) }
 
-    val exoPlayer = remember {
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(MvRepository.USER_AGENT)
+    val dataSourceFactory = remember {
+        DefaultHttpDataSource.Factory()
+            .setUserAgent(MvContract.DEFAULT_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
+    }
+    val exoPlayer = remember(dataSourceFactory) {
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory),
+            )
             .build()
             .apply {
                 playWhenReady = true
@@ -97,23 +105,25 @@ fun MvPlayerScreen(
         loading = true
         errorMessage = null
         try {
-            val list = withContext(Dispatchers.IO) { MvRepository.fetchQualities(item.source, item.id) }
+            val list = withContext(Dispatchers.IO) { MvManager.qualities(context, item) }
             qualities = list
             // 偏好画质不可用时回退到最低可用画质，与默认「标清」策略一致。
             val preferred = qualityName?.takeIf { name -> list.any { it.name == name } }
                 ?: list.lastOrNull()?.name
             val chosen = preferred ?: MvStore.getQuality(context)
             selectedQuality = chosen
-            val url = withContext(Dispatchers.IO) {
-                MvRepository.resolvePlayUrl(item.source, item.id, chosen, list)
+            val stream = withContext(Dispatchers.IO) {
+                MvManager.resolve(context, item, chosen, list)
             }
-            if (url == null) {
+            if (stream == null) {
                 errorMessage = "无法获取 MV 播放地址，请稍后重试"
                 exoPlayer.stop()
                 return
             }
             withContext(Dispatchers.Main) {
-                exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                dataSourceFactory.setUserAgent(stream.headers["User-Agent"] ?: MvContract.DEFAULT_USER_AGENT)
+                dataSourceFactory.setDefaultRequestProperties(stream.headers)
+                exoPlayer.setMediaItem(MediaItem.fromUri(stream.url))
                 exoPlayer.prepare()
                 if (keepPositionMs > 0L) exoPlayer.seekTo(keepPositionMs)
                 exoPlayer.play()
@@ -128,6 +138,9 @@ fun MvPlayerScreen(
     }
 
     LaunchedEffect(item.key, reloadTick) {
+        channelLabel = MvManager.channels(context)
+            .firstOrNull { it.key == item.sourceKey && it.pluginId == item.pluginId }?.lineName
+            ?: item.sourceKey
         loadPlayUrl(MvStore.getQuality(context))
     }
 
@@ -147,14 +160,15 @@ fun MvPlayerScreen(
             val base = task.copy(status = DownloadStatus.DOWNLOADING)
             DownloadStore.upsert(context, base)
             try {
-                val list = if (qualities.isNotEmpty()) qualities else MvRepository.fetchQualities(item.source, item.id)
-                val url = MvRepository.resolvePlayUrl(item.source, item.id, qualityName, list)
+                val list = if (qualities.isNotEmpty()) qualities else MvManager.qualities(context, item)
+                val stream = MvManager.resolve(context, item, qualityName, list)
                     ?: throw IllegalStateException("无法获取 MV 下载链接")
                 val result = MvDownloadExecutor.download(
                     context = context,
                     item = item,
                     qualityName = qualityName,
-                    url = url,
+                    url = stream.url,
+                    headers = stream.headers,
                     onProgress = { downloaded, total, speed ->
                         val progress = if (total > 0L) (downloaded * 100 / total).toInt().coerceIn(0, 99) else 0
                         DownloadStore.upsert(
@@ -246,7 +260,7 @@ fun MvPlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = listOfNotNull(item.artist, item.source.label).joinToString(" · "),
+                        text = listOfNotNull(item.artist, channelLabel).joinToString(" · "),
                         color = Color.White.copy(alpha = 0.75f),
                         fontSize = 12.sp,
                         maxLines = 1,

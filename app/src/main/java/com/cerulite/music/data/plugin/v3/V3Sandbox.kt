@@ -53,6 +53,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
     private val providerCallStart = ConcurrentHashMap<String, Long>()
     private val actionCallbacks = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private val importerCallbacks = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    private val mvCallbacks = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private val serverCallbacks = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private var localServer: V3LocalServer? = null
     private var webView: WebView? = null
@@ -165,6 +166,24 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
             withTimeout(TIMEOUT_MS) { deferred.await() }
         } finally {
             importerCallbacks.remove(callId)
+        }
+    }
+
+    /** 调用插件通过 ctx.mv.register 注册的通用 MV 数据方法。 */
+    suspend fun callMv(method: String, argsJson: String = "[]"): String {
+        val currentWebView = webView ?: throw IllegalStateException("V3Sandbox 未启动")
+        val callId = "mv_" + UUID.randomUUID().toString().replace("-", "")
+        val deferred = CompletableDeferred<String>()
+        mvCallbacks[callId] = deferred
+        val script = "window.__ceruCallMv(" +
+            q(callId) + ", " + q(method) + ", " + q(argsJson) + ")"
+        withContext(Dispatchers.Main) {
+            currentWebView.evaluateJavascript(script, null)
+        }
+        return try {
+            withTimeout(TIMEOUT_MS) { deferred.await() }
+        } finally {
+            mvCallbacks.remove(callId)
         }
     }
 
@@ -435,6 +454,17 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
         }
 
         @JavascriptInterface
+        fun mvResult(callId: String?, resultJson: String?, errorJson: String?) {
+            if (callId.isNullOrBlank()) return
+            val deferred = mvCallbacks[callId] ?: return
+            if (!errorJson.isNullOrBlank()) {
+                deferred.completeExceptionally(IllegalStateException(errorJson))
+            } else {
+                deferred.complete(resultJson.orEmpty())
+            }
+        }
+
+        @JavascriptInterface
         fun serverResponse(callId: String?, resultJson: String?) {
             if (callId.isNullOrBlank()) return
             val deferred = serverCallbacks[callId] ?: return
@@ -629,6 +659,7 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
   var __providerImpls = Object.create(null);
   var __actionImpls = Object.create(null);
   var __importerImpls = Object.create(null);
+  var __mvImpl = null;
   var __effects = [];
   var __lifecycleHandlers = Object.create(null);
 
@@ -735,6 +766,25 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
       });
     } catch (error) {
       __bridge.importerResult(callId, null, String((error && error.stack) || error));
+    }
+  };
+
+  window.__ceruCallMv = function (callId, method, argsJson) {
+    try {
+      var impl = __mvImpl;
+      if (!impl) throw new Error('插件未注册 MV 能力');
+      var handler = impl[method];
+      if (typeof handler !== 'function') throw new Error('MV 方法不存在：' + method);
+      var args = JSON.parse(argsJson || '{}');
+      Promise.resolve(handler.call(impl, args)).then(function (result) {
+        var text = null;
+        try { text = JSON.stringify(result === undefined ? null : result); } catch (e) { text = 'null'; }
+        __bridge.mvResult(callId, text, null);
+      }, function (error) {
+        __bridge.mvResult(callId, null, String((error && error.stack) || error));
+      });
+    } catch (error) {
+      __bridge.mvResult(callId, null, String((error && error.stack) || error));
     }
   };
 
@@ -1046,6 +1096,26 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
         __importerImpls[importerId] = implementation || {};
         rpc('playlistImporters', 'register', { id: importerId }).catch(noop);
         return function () { delete __importerImpls[importerId]; };
+      }
+    },
+    mv: {
+      register: function (implementation) {
+        __mvImpl = implementation || {};
+        var channels = [];
+        if (Array.isArray(__mvImpl.channels)) {
+          channels = __mvImpl.channels.map(function (c) {
+            var key = String((c && c.key) || '');
+            var label = String((c && c.label) || key);
+            return {
+              key: key,
+              label: label,
+              lineName: String((c && (c.lineName || c.label)) || label),
+              hot: !!(c && c.hot)
+            };
+          }).filter(function (c) { return c.key.length > 0; });
+        }
+        rpc('mv', 'register', { channels: channels }).catch(noop);
+        return function () { if (__mvImpl === implementation) __mvImpl = null; };
       }
     },
     ui: {

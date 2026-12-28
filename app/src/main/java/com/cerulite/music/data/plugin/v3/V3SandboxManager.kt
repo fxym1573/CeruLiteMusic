@@ -100,6 +100,11 @@ object V3SandboxManager {
         return sandbox.callImporter(importerId, path, argsJson)
     }
 
+    suspend fun callMv(pluginId: String, method: String, argsJson: String = "{}"): String {
+        val sandbox = get(pluginId) ?: throw IllegalStateException("插件 $pluginId 尚未激活")
+        return sandbox.callMv(method, argsJson)
+    }
+
     suspend fun destroy(pluginId: String) {
         sandboxes.remove(pluginId)?.destroy()
     }
