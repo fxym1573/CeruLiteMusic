@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.cerulite.music.data.DownloadCancelledException
+import com.cerulite.music.data.DownloadSettings
 import com.cerulite.music.data.DownloadStatus
 import com.cerulite.music.data.DownloadStore
 import com.cerulite.music.data.DownloadTask
@@ -411,7 +412,11 @@ fun MvPlayerScreen(
                         )
                     } else {
                         Text(
-                            text = "选择清晰度（下载到 Download/CeruLiteMusic/mv）",
+                            text = run {
+                                val settings = DownloadSettings.get(context)
+                                val dir = if (settings.dirUri.isNotBlank()) settings.dirLabel else "Download/CeruLiteMusic/mv"
+                                "选择清晰度（下载到 $dir）"
+                            },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
