@@ -388,7 +388,7 @@ fun MvScreen(
                         }
                         TAB_FAVORITES -> "还没有收藏的 MV"
                         TAB_HISTORY -> "还没有观看记录"
-                        else -> "暂无热门 MV"
+                        else -> if (channels.isEmpty()) "暂无可用 MV 线路（请启用支持 MV 的音源插件）" else "暂无热门 MV"
                     },
                     color = colors.onSurfaceVariant,
                     fontSize = 14.sp,

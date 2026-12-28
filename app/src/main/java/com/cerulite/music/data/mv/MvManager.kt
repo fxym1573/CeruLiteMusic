@@ -17,9 +17,10 @@ private const val TAG = "MvManager"
  */
 object MvManager {
 
-    /** 激活已启用的 V3 插件，汇总当前已注册的 MV provider。 */
+    /** 激活已启用的 V3 插件，汇总当前已启用且已注册的 MV provider。 */
     suspend fun providers(context: Context): List<MvDataProvider> = withContext(Dispatchers.IO) {
         val enabled = JsPluginRepository.all(context).filter { it.enabled && it.isV3 }
+        val enabledIds = enabled.map { it.id }.toSet()
         enabled.forEach { plugin ->
             if (V3SandboxManager.get(plugin.id) == null) {
                 runCatching { JsPluginRepository.activateV3(context, plugin) }
@@ -27,8 +28,10 @@ object MvManager {
             }
         }
         // ctx.mv.register 的注册 RPC 是激活后异步送达，极少数情况下需要短暂等待。
-        if (V3RuntimeState.mvPlugins().isEmpty() && enabled.isNotEmpty()) delay(120)
-        V3RuntimeState.mvPlugins().map { pluginId -> V3MvProvider(pluginId) }
+        if (V3RuntimeState.mvPlugins().none { it in enabledIds } && enabled.isNotEmpty()) delay(120)
+        V3RuntimeState.mvPlugins()
+            .filter { it in enabledIds }
+            .map { pluginId -> V3MvProvider(pluginId) }
     }
 
     suspend fun channels(context: Context): List<MvChannel> =

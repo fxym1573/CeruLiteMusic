@@ -912,6 +912,17 @@ object JsPluginRepository {
     @Synchronized
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
         save(context, all(context).map { if (it.id == id) it.copy(enabled = enabled) else it })
+        if (!enabled) {
+            // 停用插件后销毁沙箱并清理 V3RuntimeState（含 MV 注册），避免停用后能力仍可用。
+            versionSyncScope.launch {
+                runCatching {
+                    // 若期间又重新启用，则跳过销毁，避免误杀刚启用的沙箱。
+                    if (all(context).firstOrNull { it.id == id }?.enabled == false) {
+                        V3SandboxManager.destroy(id)
+                    }
+                }
+            }
+        }
     }
 
     /**

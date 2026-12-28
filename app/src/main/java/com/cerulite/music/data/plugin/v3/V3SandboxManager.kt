@@ -106,7 +106,9 @@ object V3SandboxManager {
     }
 
     suspend fun destroy(pluginId: String) {
-        sandboxes.remove(pluginId)?.destroy()
+        activationMutex.withLock {
+            sandboxes.remove(pluginId)?.destroy()
+        }
     }
 
     suspend fun destroyAll() {
