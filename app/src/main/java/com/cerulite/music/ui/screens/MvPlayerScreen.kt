@@ -139,7 +139,7 @@ fun MvPlayerScreen(
 
     LaunchedEffect(item.key, reloadTick) {
         channelLabel = MvManager.channels(context)
-            .firstOrNull { it.key == item.sourceKey && it.pluginId == item.pluginId }?.lineName
+            .firstOrNull { it.key == item.sourceKey && (item.pluginId.isBlank() || it.pluginId == item.pluginId) }?.lineName
             ?: item.sourceKey
         loadPlayUrl(MvStore.getQuality(context))
     }
