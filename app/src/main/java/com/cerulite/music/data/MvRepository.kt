@@ -139,8 +139,9 @@ object MvRepository {
     }
 
     private fun parseHotItem(obj: JSONObject): MvItem? {
-        val id = optStringAny(obj, "mvid", "vid", "id") ?: return null
-        val title = optStringAny(obj, "title", "name") ?: return null
+        // 热门列表同时返回 mvid（数字）与 vid（QQ 视频 ID）；播放接口需要 vid，与青听一致。
+        val id = optStringAny(obj, "vid", "mvid", "id") ?: return null
+        val title = optStringAny(obj, "title", "subtitle", "name") ?: return null
         val singer = optStringAny(obj, "singer", "artist")
         val duration = optLongAny(obj, "duration")?.let { it * 1000L }
         return MvItem(
@@ -221,7 +222,7 @@ object MvRepository {
             "${source.endpoint}?id=${URLEncoder.encode(id, "UTF-8")}&action=info"
         }
         val root = parseJsonLenient(fetchText(url)) as? JSONObject ?: return@withContext emptyList()
-        QUALITY_ORDER.mapNotNull { name ->
+        val parsed = QUALITY_ORDER.mapNotNull { name ->
             if (source == MvSource.TX) {
                 val direct = normalizeVideoUrl(optStringAny(root, name))
                 if (direct != null) MvQualityInfo(name, directUrl = direct) else null
@@ -234,6 +235,10 @@ object MvRepository {
                 )
             }
         }
+        if (parsed.isEmpty()) {
+            AppLogger.warn(TAG, "MV 画质列表为空 source=${source.key} id=$id")
+        }
+        parsed
     }
 
     /**
@@ -260,6 +265,7 @@ object MvRepository {
             }.getOrNull()
             if (resolved != null) return@withContext resolved
         }
+        AppLogger.warn(TAG, "MV 播放地址解析失败 source=${source.key} id=$id preferred=$preferredQuality")
         null
     }
 
