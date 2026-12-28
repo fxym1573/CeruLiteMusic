@@ -166,7 +166,7 @@ object DownloadExecutor {
         }
     }
 
-    private fun sanitize(value: String): String =
+    internal fun sanitize(value: String): String =
         value.replace(Regex("""[\\/:*?"<>|\r\n\t]"""), "_").trim().take(120)
 
     private fun extensionFor(quality: String, url: String): String {
@@ -183,23 +183,29 @@ object DownloadExecutor {
         }
     }
 
-    private fun uniqueName(
+    internal fun uniqueName(
         context: Context,
         settings: DownloadSettings.Values,
         base: String,
         extension: String,
+        subDir: String = "music",
     ): String {
         var candidate = "$base.$extension"
         if (settings.overwriteSameName) return candidate
         var index = 1
-        while (exists(context, settings, candidate)) {
+        while (exists(context, settings, candidate, subDir)) {
             candidate = "$base ($index).$extension"
             index++
         }
         return candidate
     }
 
-    private fun exists(context: Context, settings: DownloadSettings.Values, displayName: String): Boolean {
+    internal fun exists(
+        context: Context,
+        settings: DownloadSettings.Values,
+        displayName: String,
+        subDir: String = "music",
+    ): Boolean {
         if (settings.dirUri.isNotBlank()) {
             val root = runCatching { Uri.parse(settings.dirUri) }.getOrNull() ?: return false
             val file = DocumentFile.fromTreeUri(context, root) ?: return false
@@ -447,12 +453,13 @@ object DownloadExecutor {
         context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
     }
 
-    private fun openOutput(
+    internal fun openOutput(
         context: Context,
         settings: DownloadSettings.Values,
         displayName: String,
         mime: String,
         deleteIfExists: Boolean,
+        subDir: String = "music",
     ): Uri? {
         if (settings.dirUri.isNotBlank()) {
             val root = Uri.parse(settings.dirUri)
@@ -476,12 +483,12 @@ object DownloadExecutor {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/CeruLiteMusic/music")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/CeruLiteMusic/$subDir")
             }
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         } else {
             @Suppress("DEPRECATION")
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CeruLiteMusic/music")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CeruLiteMusic/$subDir")
             dir.mkdirs()
             val file = File(dir, displayName)
             if (file.exists() && deleteIfExists) file.delete()
@@ -490,7 +497,7 @@ object DownloadExecutor {
         }
     }
 
-    private fun mimeFor(extension: String): String = when (extension.lowercase()) {
+    internal fun mimeFor(extension: String): String = when (extension.lowercase()) {
         "flac" -> "audio/flac"
         "m4a" -> "audio/mp4"
         "ogg" -> "audio/ogg"
@@ -498,6 +505,9 @@ object DownloadExecutor {
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "lrc", "txt" -> "text/plain"
+        "mp4" -> "video/mp4"
+        "flv" -> "video/x-flv"
+        "webm" -> "video/webm"
         else -> "audio/mpeg"
     }
 

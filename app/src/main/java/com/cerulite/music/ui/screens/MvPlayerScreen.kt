@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -32,6 +33,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.cerulite.music.data.DownloadCancelledException
+import com.cerulite.music.data.DownloadStatus
+import com.cerulite.music.data.DownloadStore
+import com.cerulite.music.data.DownloadTask
+import com.cerulite.music.data.MvDownloadExecutor
 import com.cerulite.music.data.MvRepository
 import com.cerulite.music.data.MvStore
 import com.cerulite.music.player.PlayerRepository
@@ -60,6 +66,8 @@ fun MvPlayerScreen(
     var qualities by remember { mutableStateOf<List<MvRepository.MvQualityInfo>>(emptyList()) }
     var selectedQuality by remember { mutableStateOf(MvStore.getQuality(context)) }
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showDownloadDialog by remember { mutableStateOf(false) }
+    var downloadQuality by remember { mutableStateOf(MvStore.getQuality(context)) }
     var reloadTick by remember { mutableIntStateOf(0) }
 
     val exoPlayer = remember {
@@ -120,6 +128,65 @@ fun MvPlayerScreen(
 
     LaunchedEffect(item.key, reloadTick) {
         loadPlayUrl(MvStore.getQuality(context))
+    }
+
+    fun startDownload(qualityName: String) {
+        val task = DownloadTask(
+            songId = -1L,
+            title = item.title,
+            artist = item.artist.orEmpty(),
+            quality = qualityName,
+            status = DownloadStatus.QUEUED,
+            isMv = true,
+        )
+        DownloadStore.markStarted(task.id)
+        DownloadStore.upsert(context, task)
+        AppToast.show(context, "开始下载 MV（$qualityName）", AppToast.SHORT)
+        DownloadStore.workScope.launch {
+            val base = task.copy(status = DownloadStatus.DOWNLOADING)
+            DownloadStore.upsert(context, base)
+            try {
+                val list = if (qualities.isNotEmpty()) qualities else MvRepository.fetchQualities(item.source, item.id)
+                val url = MvRepository.resolvePlayUrl(item.source, item.id, qualityName, list)
+                    ?: throw IllegalStateException("无法获取 MV 下载链接")
+                val result = MvDownloadExecutor.download(
+                    context = context,
+                    item = item,
+                    qualityName = qualityName,
+                    url = url,
+                    onProgress = { downloaded, total, speed ->
+                        val progress = if (total > 0L) (downloaded * 100 / total).toInt().coerceIn(0, 99) else 0
+                        DownloadStore.upsert(
+                            context,
+                            base.copy(downloadedBytes = downloaded, totalBytes = total, speedBps = speed, progress = progress),
+                        )
+                    },
+                    isCancelled = { DownloadStore.isCancelled(task.id) },
+                )
+                DownloadStore.upsert(
+                    context,
+                    base.copy(
+                        status = DownloadStatus.SUCCESS,
+                        displayName = result.displayName,
+                        uri = result.uri?.toString().orEmpty(),
+                        downloadedBytes = result.bytes,
+                        totalBytes = result.bytes,
+                        speedBps = 0L,
+                        progress = 100,
+                    ),
+                )
+                AppToast.show(context, "MV 下载成功", AppToast.SHORT)
+            } catch (e: DownloadCancelledException) {
+                // 任务已被用户删除，DownloadStore 会拦截后续写回。
+            } catch (e: Exception) {
+                AppLogger.error("MvPlayerScreen", "MV 下载失败 ${item.title} ($qualityName)", e)
+                DownloadStore.upsert(
+                    context,
+                    base.copy(status = DownloadStatus.FAILED, message = e.message.orEmpty(), speedBps = 0L),
+                )
+                AppToast.show(context, "MV 下载失败：${e.message ?: "请稍后重试"}", AppToast.SHORT)
+            }
+        }
     }
 
     Box(
@@ -185,16 +252,6 @@ fun MvPlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = {
-                    isFavorite = MvStore.toggleFavorite(context, item)
-                    AppToast.show(context, if (isFavorite) "已收藏 MV" else "已取消收藏", AppToast.SHORT)
-                }) {
-                    Icon(
-                        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "收藏",
-                        tint = if (isFavorite) Color(0xFFFF6B81) else Color.White,
-                    )
-                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
@@ -209,6 +266,24 @@ fun MvPlayerScreen(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
+                }
+                IconButton(onClick = {
+                    isFavorite = MvStore.toggleFavorite(context, item)
+                    AppToast.show(context, if (isFavorite) "已收藏 MV" else "已取消收藏", AppToast.SHORT)
+                }) {
+                    Icon(
+                        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = "收藏",
+                        tint = if (isFavorite) Color(0xFFFF6B81) else Color.White,
+                    )
+                }
+                IconButton(onClick = {
+                    downloadQuality = selectedQuality.takeIf { name -> qualities.any { it.name == name } }
+                        ?: qualities.lastOrNull()?.name
+                        ?: MvStore.getQuality(context)
+                    showDownloadDialog = true
+                }) {
+                    Icon(Icons.Filled.Download, contentDescription = "下载 MV", tint = Color.White)
                 }
             }
         }
@@ -318,6 +393,82 @@ fun MvPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showQualityDialog = false }) { Text("关闭") }
+            },
+        )
+    }
+
+    if (showDownloadDialog) {
+        AlertDialog(
+            onDismissRequest = { showDownloadDialog = false },
+            title = { Text("下载 MV") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (qualities.isEmpty()) {
+                        Text(
+                            text = "暂无可用画质信息",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
+                        )
+                    } else {
+                        Text(
+                            text = "选择清晰度（下载到 Download/CeruLiteMusic/mv）",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        qualities.forEach { quality ->
+                            val selected = quality.name == downloadQuality
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable { downloadQuality = quality.name }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = quality.name,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!quality.sizeText.isNullOrBlank()) {
+                                    Text(
+                                        text = quality.sizeText,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(start = 10.dp).size(18.dp),
+                                    )
+                                } else {
+                                    Spacer(Modifier.size(28.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = qualities.isNotEmpty(),
+                    onClick = {
+                        showDownloadDialog = false
+                        startDownload(downloadQuality)
+                    },
+                ) { Text("下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDownloadDialog = false }) { Text("取消") }
             },
         )
     }

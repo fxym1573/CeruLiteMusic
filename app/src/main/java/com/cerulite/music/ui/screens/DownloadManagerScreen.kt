@@ -233,7 +233,11 @@ fun DownloadManagerScreen(onBack: () -> Unit) {
 @Composable
 private fun DownloadTaskItem(task: DownloadTask, onDelete: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val title = if (task.artist.isBlank()) task.title else "${task.title} - ${task.artist}"
+    val title = buildString {
+        if (task.isMv) append("[MV] ")
+        append(task.title)
+        if (task.artist.isNotBlank()) append(" - ${task.artist}")
+    }
     val statusText = when (task.status) {
         DownloadStatus.QUEUED -> "排队中"
         DownloadStatus.DOWNLOADING -> "下载中"

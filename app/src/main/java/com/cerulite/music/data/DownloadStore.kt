@@ -30,6 +30,7 @@ data class DownloadTask(
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
     val progress: Int = 0,
+    val isMv: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -132,6 +133,7 @@ object DownloadStore {
         .put("downloadedBytes", downloadedBytes)
         .put("totalBytes", totalBytes)
         .put("progress", progress)
+        .put("isMv", isMv)
         .put("createdAt", createdAt)
 
     private fun taskFromJson(json: JSONObject): DownloadTask = DownloadTask(
@@ -149,6 +151,7 @@ object DownloadStore {
         downloadedBytes = json.optLong("downloadedBytes"),
         totalBytes = json.optLong("totalBytes"),
         progress = json.optInt("progress"),
+        isMv = json.optBoolean("isMv", false),
         createdAt = json.optLong("createdAt").takeIf { it > 0L } ?: System.currentTimeMillis(),
     )
 }
