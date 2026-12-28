@@ -5,6 +5,7 @@ import com.cerulite.music.data.plugin.v3.V3SandboxManager
 import com.cerulite.music.util.AppLogger
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 
 private const val TAG = "V3MvProvider"
 
@@ -19,9 +20,7 @@ class V3MvProvider(override val pluginId: String) : MvDataProvider {
     private suspend fun call(method: String, args: JSONObject): Any? {
         val raw = V3SandboxManager.callMv(pluginId, method, args.toString())
         if (raw.isBlank() || raw == "null") return null
-        return runCatching { JSONArray(raw) }.getOrElse {
-            runCatching { JSONObject(raw) }.getOrElse { raw }
-        }
+        return runCatching { JSONTokener(raw).nextValue() }.getOrDefault(raw)
     }
 
     override suspend fun hot(page: Int, size: Int): MvPage {
