@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +81,14 @@ class MainActivity : AppCompatActivity() {
         }
         setContent {
             val appStyle by AppStyleStore.state(this).collectAsState()
-            CeruLiteTheme(style = appStyle) {
+            val themeMode by AppStyleStore.themeModeState(this).collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                AppStyleStore.THEME_LIGHT -> false
+                AppStyleStore.THEME_DARK -> true
+                else -> systemDark
+            }
+            CeruLiteTheme(style = appStyle, darkTheme = darkTheme) {
                 var splashVisible by remember { mutableStateOf(showSplash) }
                 if (splashVisible) {
                     SplashScreen(onFinished = { splashVisible = false })

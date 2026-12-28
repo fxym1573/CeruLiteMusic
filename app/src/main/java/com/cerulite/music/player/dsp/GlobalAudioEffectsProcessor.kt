@@ -235,7 +235,7 @@ class GlobalAudioEffectsProcessor : BaseAudioProcessor() {
         return created
     }
 
-    /** 按需加载并缓存指定 OPPO 压缩器（音频线程单线程访问）。 */
+    /** 按需加载并缓存指定压缩器（音频线程单线程访问）。 */
     private fun effectCompressor(encoded: String): OppoCompressor? {
         val existing = effectCompressors[encoded]
         if (existing != null) return existing

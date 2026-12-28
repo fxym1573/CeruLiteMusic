@@ -6,15 +6,15 @@ import kotlin.math.log10
 import kotlin.math.max
 
 /**
- * OPPO 音乐 compressor 节点实现（RMS 软膝压缩器，支持 M/S 独立压缩）。
+ * RMS 软膝压缩器，支持 M/S 独立压缩。
  *
- * 参数全部来自 OPPO Graph：threshold、ratio、knee_width、attack_time、release_time、
+ * 参数字段：threshold、ratio、knee_width、attack_time、release_time、
  * input_gain、output_gain、makeup_gain、ms_mode。
  * - input_gain 施加在检测侧（等效于侧链预增益）；
  * - output_gain + makeup_gain 作为输出微调，限制在 [-6, 0] dB：input_gain 仅用于
- *   侧链检测、不衰减主信号，因此不能再叠加 OPPO 用于补偿输入增益的正 makeup
+ *   侧链检测、不衰减主信号，因此不能再叠加用于补偿输入增益的正 makeup
  *   （如 -35.9 dB / +11.7 dB 会让本机输出放大 2 倍并硬削波）；
- * - 未启用 OPPO 的 enable_soft_limiting（用户此前要求全局删除软限幅）。
+ * - 未启用软限幅。
  * 音频线程零对象分配。
  */
 class OppoCompressor(private val params: CompressorParams) {

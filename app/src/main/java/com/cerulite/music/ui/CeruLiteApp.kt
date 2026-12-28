@@ -55,6 +55,7 @@ import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.PlaylistStore
 import com.cerulite.music.data.QualityLabel
 import com.cerulite.music.data.PluginRankBoard
+import com.cerulite.music.data.SourceUpdateSettings
 import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongRegistry
 import com.cerulite.music.data.plugin.v3.V3PluginUpdateRequest
@@ -144,6 +145,10 @@ fun CeruLiteApp() {
     var downloadMismatchContinuation by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var pendingPluginUpdate by remember { mutableStateOf<V3PluginUpdateRequest?>(null) }
     var pluginUpdating by remember { mutableStateOf(false) }
+    // 应用级启动检测：按自动检查开关/间隔检查网络音源更新，发现即弹窗，无需进入音源管理页。
+    var pendingSourceUpdates by remember { mutableStateOf<List<SourceUpdateSettings.PendingUpdate>>(emptyList()) }
+    var sourceUpdateIndex by remember { mutableIntStateOf(0) }
+    var sourceUpdating by remember { mutableStateOf(false) }
     val allSongsForSelection = rememberSongs()
     val playerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -164,6 +169,16 @@ fun CeruLiteApp() {
     LaunchedEffect(Unit) {
         V3RuntimeState.pluginUpdateRequests.collect { request ->
             pendingPluginUpdate = request
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (SourceUpdateSettings.shouldAutoCheck(appContext)) {
+            val result = SourceUpdateSettings.checkUpdates(appContext)
+            if (result.pendingCount > 0) {
+                pendingSourceUpdates = SourceUpdateSettings.getPending(appContext)
+                sourceUpdateIndex = 0
+            }
         }
     }
 
@@ -676,6 +691,48 @@ fun CeruLiteApp() {
                     )
                     pluginUpdating = false
                     pendingPluginUpdate = null
+                    AppToast.show(appContext, message, AppToast.LONG)
+                }
+            },
+        )
+    }
+
+    val currentSourceUpdate = pendingSourceUpdates.getOrNull(sourceUpdateIndex)
+    if (currentSourceUpdate != null && pendingPluginUpdate == null) {
+        PluginUpdateDialog(
+            pluginName = currentSourceUpdate.name,
+            currentVersion = currentSourceUpdate.currentVersion,
+            newVersion = currentSourceUpdate.newVersion,
+            notes = "",
+            updating = sourceUpdating,
+            onDismiss = {
+                // 与插件主动更新弹窗一致：仅进程内关闭，不写忽略标记，重启仍会提示。
+                if (sourceUpdateIndex + 1 < pendingSourceUpdates.size) sourceUpdateIndex++
+                else pendingSourceUpdates = emptyList()
+            },
+            onUpdate = {
+                sourceUpdating = true
+                scope.launch {
+                    val result = runCatching {
+                        SourceUpdateSettings.applyUpdate(appContext, currentSourceUpdate)
+                    }
+                    result.onSuccess {
+                        val updated = JsPluginRepository.all(appContext)
+                            .firstOrNull { it.id == currentSourceUpdate.pluginId }
+                        if (updated != null) {
+                            V3SandboxManager.destroy(updated.id)
+                            if (updated.enabled && updated.isV3) {
+                                JsPluginRepository.activateV3(appContext, updated)
+                            }
+                        }
+                    }
+                    sourceUpdating = false
+                    pendingSourceUpdates = SourceUpdateSettings.getPending(appContext)
+                    sourceUpdateIndex = 0
+                    val message = result.fold(
+                        onSuccess = { "插件已更新到 v${currentSourceUpdate.newVersion}" },
+                        onFailure = { "插件更新失败：${it.message ?: "未知错误"}" },
+                    )
                     AppToast.show(appContext, message, AppToast.LONG)
                 }
             },

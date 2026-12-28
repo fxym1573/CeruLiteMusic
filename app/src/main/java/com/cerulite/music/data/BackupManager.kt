@@ -24,6 +24,14 @@ data class BackupCategoryCounts(
     val sources: Int = 0,
 )
 
+/** 备份文件中的歌单摘要，用于单独恢复歌单时的选择列表。 */
+data class BackupPlaylistPreview(
+    val index: Int,
+    val name: String,
+    val origin: String,
+    val songCount: Int,
+)
+
 object BackupManager {
     val changed = MutableLiveData(0)
 
@@ -290,6 +298,57 @@ object BackupManager {
 
         changed.postValue((changed.value ?: 0) + 1)
         restoredCount
+    }
+
+    /** 解析本软件备份文件中的歌单列表，不改动任何本地数据。 */
+    fun parsePlaylistBackup(json: String): List<BackupPlaylistPreview> {
+        val root = JSONObject(json)
+        require(root.optInt("version") in 1..VERSION) { "备份版本不兼容" }
+        val playlists = root.optJSONArray("playlists") ?: return emptyList()
+        return (0 until playlists.length()).mapNotNull { index ->
+            val item = playlists.optJSONObject(index) ?: return@mapNotNull null
+            BackupPlaylistPreview(
+                index = index,
+                name = item.optString("name").ifBlank { "导入歌单" },
+                origin = item.optString("origin").ifBlank { PlaylistStore.ORIGIN_SELF },
+                songCount = item.optJSONArray("songs")?.length() ?: 0,
+            )
+        }
+    }
+
+    /**
+     * 仅从本软件备份文件恢复选中的歌单：写入歌单、歌曲及所依赖的导入歌曲元数据，
+     * 不恢复收藏、喜欢歌单、设置或音源，也不清空现有歌单。
+     */
+    fun restorePlaylistsOnly(context: Context, json: String, selectedIndices: Set<Int>): Int {
+        val root = JSONObject(json)
+        require(root.optInt("version") in 1..VERSION) { "备份版本不兼容" }
+        val playlists = root.optJSONArray("playlists") ?: return 0
+        val selected = selectedIndices.mapNotNull { playlists.optJSONObject(it) }
+        if (selected.isEmpty()) return 0
+
+        val store = PlaylistStore(context)
+        val usedSongIds = mutableSetOf<Long>()
+        selected.forEach { item ->
+            val name = item.optString("name").ifBlank { "导入歌单" }
+            val origin = item.optString("origin").ifBlank { PlaylistStore.ORIGIN_SELF }
+            val targetId = store.findPlaylists(name, origin).firstOrNull() ?: store.create(name, origin)
+            val songs = item.optJSONArray("songs") ?: return@forEach
+            for (index in 0 until songs.length()) {
+                val songId = songs.optLong(index)
+                if (songId == 0L) continue
+                usedSongIds += songId
+                store.add(targetId, songId)
+            }
+        }
+        root.optJSONObject("importedSongs")?.let { imported ->
+            usedSongIds.forEach { songId ->
+                val raw = imported.optString(songId.toString())
+                if (raw.isNotBlank()) store.saveImportedSong(songId, raw)
+            }
+        }
+        changed.postValue((changed.value ?: 0) + 1)
+        return selected.size
     }
 
     fun delete(file: File): Boolean {

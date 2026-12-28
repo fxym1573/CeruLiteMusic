@@ -886,7 +886,8 @@ class V3Sandbox(private val appContext: Context) : V3RpcCallback {
       id: __plugin.id,
       name: __plugin.name,
       version: __plugin.version,
-      manifest: __plugin.manifest
+      manifest: __plugin.manifest,
+      reportVersion: function (version) { return rpc('plugin', 'version.report', { version: version }); }
     },
     host: { name: 'CeruMusicAndroid', version: '3.0.0' },
     lifecycleOnly: false,

@@ -12,13 +12,13 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * OPPO 音乐 spatial_enhancer 节点近似实现（三频段 M/S 扩展 + KEMAR 侧向 FIR）。
+ * 空间增强节点近似实现（三频段 M/S 扩展 + KEMAR 侧向 FIR）。
  *
- * 使用 OPPO 配置中的全部频带/双耳参数：low_cut_hz、high_cut_hz、itd_ms、ild_db、
+ * 频带/双耳参数：low_cut_hz、high_cut_hz、itd_ms、ild_db、
  * high_widen_db、hrtf_angle_deg、center_factor、enhancement_factor。
  * HRTF 侧向内核来自 MIT KEMAR 30°/45° 实测 HRIR 的 (L-R)/2 差分
  * （assets/hrtf/kemar_spatial.bin），经谱白化保留 ITD/ILD/耳廓凹陷相位，
- * 再叠加 OPPO 的 ITD 延迟与 ILD 增益；对中心信号 M 叠加反对称侧向分量时单声道和为 0，
+ * 再叠加 ITD 延迟与 ILD 增益；对中心信号 M 叠加反对称侧向分量时单声道和为 0，
  * 不破坏中心定位，也不会因相位抵消造成音量塌陷。
  *
  * 链路：
@@ -28,8 +28,7 @@ import kotlin.math.sqrt
  *   L' = dryCenter·M + S_enh + lat,  R' = dryCenter·M - S_enh - lat
  *   dryCenter = 0.45 + 0.55·center_factor
  *
- * 与 OPPO 私有实现的关系：参数全部取自 OPPO Graph，算法为基于实测 HRIR 的等效近似，
- * 未复刻其 BuildSimpleHRTF / ProcessMonoSpeaker 的逐样本实现；未启用软限幅。
+ * 算法为基于实测 HRIR 的等效近似，未启用软限幅。
  * 音频线程零对象分配；卷积用 4096 点 FFT / 2048 hop 的 overlap-add。
  */
 class OppoSpatialEnhancer(
@@ -83,7 +82,7 @@ class OppoSpatialEnhancer(
     private var highSideGain = 1f
     private var lateralGain = 0f
 
-    /** 更新 OPPO 参数；采样率不变时也立即重算滤波器与侧向内核。 */
+    /** 更新参数；采样率不变时也立即重算滤波器与侧向内核。 */
     fun setParams(next: SpatialParams) {
         params.lowCutHz = next.lowCutHz
         params.highCutHz = next.highCutHz
@@ -154,7 +153,7 @@ class OppoSpatialEnhancer(
         }
         fft(re, im, true)
 
-        // 叠加 OPPO 的 ITD（分数延迟）与 ILD 增益，并做尾部淡出
+        // 叠加 ITD（分数延迟）与 ILD 增益，并做尾部淡出
         val angleRad = params.hrtfAngleDeg.toDouble() * PI / 180.0
         val sinA = sin(angleRad).toFloat()
         val delay = params.itdMs * sinA / 1000f * target

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.cerulite.music.R
 import com.cerulite.music.data.JsPlugin
 import com.cerulite.music.data.JsPluginRepository
+import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.data.PluginLyrics
 import com.cerulite.music.data.PluginPlaylist
 import com.cerulite.music.data.Song
@@ -139,6 +141,11 @@ fun SearchScreen(
     var hotKeywords by remember { mutableStateOf<List<String>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var extraLoading by remember { mutableStateOf(false) }
+    var songExtraLoading by remember { mutableStateOf(false) }
+    var aggregateCursors by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    var aggregateHasMore by remember { mutableStateOf(false) }
+    var aggregatePage by remember { mutableIntStateOf(1) }
+    val searchMaxPages by PlayerSettings.searchMaxPages.observeAsState(PlayerSettings.getSearchMaxPages(context))
     var playlistResults by remember { mutableStateOf<List<PluginPlaylist>>(emptyList()) }
     var playlistHasMore by remember { mutableStateOf(false) }
     var playlistPage by remember { mutableIntStateOf(1) }
@@ -201,6 +208,10 @@ fun SearchScreen(
         pluginResults = emptyList()
         searching = false
         extraLoading = false
+        songExtraLoading = false
+        aggregateCursors = emptyMap()
+        aggregateHasMore = false
+        aggregatePage = 1
         playlistResults = emptyList()
         lyricsResult = null
     }
@@ -221,6 +232,41 @@ fun SearchScreen(
         selectedResultPlatform
     } else {
         selectedPlatform
+    }
+    // 首屏只拉各线路第 1 页，上拉到底再逐页拉第 2、3…页，
+    // 最多不超过「各线路最多加载页数」设置值；单平台与聚合统一走这套分页。
+    suspend fun loadMoreSongs() {
+        if (songExtraLoading || !aggregateHasMore || aggregatePage >= searchMaxPages) return
+        val keyword = submitted.trim()
+        if (keyword.isEmpty()) return
+        songExtraLoading = true
+        val nextPage = aggregatePage + 1
+        val cursorsNow = aggregateCursors
+        AppLogger.debug(
+            context, "SearchScreen",
+            "搜索加载更多 keyword=$keyword page=$nextPage/$searchMaxPages cursors=${cursorsNow.filterValues { !it.isNullOrBlank() }.size}",
+        )
+        val page = try {
+            JsPluginRepository.searchPage(
+                context,
+                keyword,
+                effectiveResultPlatform?.providerIds ?: emptyList(),
+                cursorsNow,
+            )
+        } catch (e: Exception) {
+            AppLogger.error(context, "SearchScreen", "搜索加载更多失败 keyword=$keyword page=$nextPage", e)
+            JsPluginRepository.SearchPageResult(emptyList(), cursorsNow, false)
+        }
+        val existing = pluginResults.map { it.uri }.toSet()
+        pluginResults = pluginResults + page.songs.filterNot { it.uri in existing }
+        aggregateCursors = page.cursors
+        aggregateHasMore = page.hasMore && nextPage < searchMaxPages
+        aggregatePage = nextPage
+        songExtraLoading = false
+        AppLogger.debug(
+            context, "SearchScreen",
+            "搜索加载更多完成 page=$nextPage/$searchMaxPages songs=${pluginResults.size} hasMore=$aggregateHasMore",
+        )
     }
 
     suspend fun loadMorePlaylists() {
@@ -258,16 +304,28 @@ fun SearchScreen(
             "Effect调度 keyword=$keyword clickToEffect=${if (submitAt > 0) effectAt - submitAt else -1}ms",
         )
         searching = true
-        pluginResults = try {
-            JsPluginRepository.search(
+        songExtraLoading = false
+        aggregateCursors = emptyMap()
+        aggregateHasMore = false
+        aggregatePage = 1
+        val firstPage = try {
+            JsPluginRepository.searchPage(
                 context,
                 keyword,
                 effectiveResultPlatform?.providerIds ?: emptyList(),
             )
         } catch (e: Exception) {
-            AppLogger.error(context, "SearchScreen", "搜索歌曲失败 keyword=$keyword", e)
-            emptyList()
+            AppLogger.error(context, "SearchScreen", "搜索首屏失败 keyword=$keyword", e)
+            JsPluginRepository.SearchPageResult(emptyList(), emptyMap(), false)
         }
+        pluginResults = firstPage.songs
+        aggregateCursors = firstPage.cursors
+        aggregateHasMore = firstPage.hasMore && searchMaxPages > 1
+        AppLogger.debug(
+            context, "SearchScreen",
+            "搜索首屏完成 keyword=$keyword platforms=${effectiveResultPlatform?.providerIds?.size ?: 0} " +
+                "page=1/$searchMaxPages songs=${pluginResults.size} hasMore=$aggregateHasMore",
+        )
         searching = false
         AppLogger.debug(
             context, "UITiming",
@@ -570,7 +628,7 @@ fun SearchScreen(
                     )
                 }
             }
-            if (searching || extraLoading) {
+            if (searching || extraLoading || songExtraLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             when (selectedResultTab) {
@@ -590,10 +648,18 @@ fun SearchScreen(
                                 onMoreClick = { onSongMoreClick(song) },
                             )
                         }
+                        SongLoadMoreFooter(
+                            hasMore = aggregateHasMore,
+                            loading = songExtraLoading,
+                            page = aggregatePage,
+                            maxPages = searchMaxPages,
+                            showEnd = pluginResults.isNotEmpty(),
+                            onLoadMore = { loadMoreSongs() },
+                        )
                     }
                 }
-                1 -> BrowseResults(albumItems, searching)
-                2 -> BrowseResults(artistItems, searching)
+                1 -> BrowseResults(albumItems, searching, aggregateHasMore, songExtraLoading, aggregatePage, searchMaxPages, pluginResults.isNotEmpty()) { loadMoreSongs() }
+                2 -> BrowseResults(artistItems, searching, aggregateHasMore, songExtraLoading, aggregatePage, searchMaxPages, pluginResults.isNotEmpty()) { loadMoreSongs() }
                 3 -> if (playlistResults.isEmpty() && !extraLoading) {
                     EmptyResults()
                 } else {
@@ -635,6 +701,14 @@ fun SearchScreen(
                                 onClick = { lyricSong = song },
                             )
                         }
+                        SongLoadMoreFooter(
+                            hasMore = aggregateHasMore,
+                            loading = songExtraLoading,
+                            page = aggregatePage,
+                            maxPages = searchMaxPages,
+                            showEnd = pluginResults.isNotEmpty(),
+                            onLoadMore = { loadMoreSongs() },
+                        )
                     }
                 }
             }
@@ -679,7 +753,16 @@ private fun EmptyResults() {
 }
 
 @Composable
-private fun BrowseResults(items: List<BrowseItem>, loading: Boolean) {
+private fun BrowseResults(
+    items: List<BrowseItem>,
+    loading: Boolean,
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    page: Int,
+    maxPages: Int,
+    showEnd: Boolean,
+    onLoadMore: suspend () -> Unit,
+) {
     if (items.isEmpty() && !loading) {
         EmptyResults()
         return
@@ -690,6 +773,52 @@ private fun BrowseResults(items: List<BrowseItem>, loading: Boolean) {
     ) {
         itemsIndexed(items, key = { _, item -> item.key }) { _, item ->
             BrowseRow(item)
+        }
+        SongLoadMoreFooter(hasMore, loadingMore, page, maxPages, showEnd, onLoadMore)
+    }
+}
+
+/** 上拉到底时触发下一页加载；到底后显示页数限制或全部加载完成的提示。 */
+private fun LazyListScope.SongLoadMoreFooter(
+    hasMore: Boolean,
+    loading: Boolean,
+    page: Int,
+    maxPages: Int,
+    showEnd: Boolean,
+    onLoadMore: suspend () -> Unit,
+) {
+    if (!hasMore && !showEnd) return
+    item {
+        if (hasMore) {
+            LaunchedEffect(page) { onLoadMore() }
+        }
+        Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+            when {
+                hasMore && loading -> {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color(0xFF3D7EFF))
+                }
+                hasMore -> {
+                    Text(
+                        text = "上拉加载更多（第 ${page + 1}/$maxPages 页）",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                page >= maxPages -> {
+                    Text(
+                        text = "已到达页数限制（$maxPages 页）",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> {
+                    Text(
+                        text = "已加载全部结果（页数上限 $maxPages 页）",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

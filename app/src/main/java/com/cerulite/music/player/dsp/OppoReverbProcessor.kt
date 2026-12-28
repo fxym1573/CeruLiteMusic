@@ -9,11 +9,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * OPPO 音乐混响 IR 卷积处理器（均匀分区频域延迟线，UP-FDL）。
+ * 混响 IR 卷积处理器（均匀分区频域延迟线，UP-FDL）。
  *
- * 脉冲响应来自 OPPO 在线音效配置 zip 中的 .mec（IRDT 段，44.1kHz/16bit/立体声明文 PCM），
- * 已按每声道单位能量归一化打包到 assets/reverb/oppo_ir.bin（CIRV 头）。
- * 干声与湿声按 OPPO Graph 的 main_gain / wet_gain 权重归一化混合：
+ * 脉冲响应按每声道单位能量归一化打包到 assets/reverb/oppo_ir.bin（CIRV 头）。
+ * 干声与湿声按 main_gain / wet_gain 权重归一化混合：
  *   dry = main_gain / (main_gain + wet_gain),  wet = wet_gain / (main_gain + wet_gain)
  *
  * 算法：FFT_SIZE=4096、HOP=2048，IR 按 HOP 分成最多 96 段（覆盖 4.1s @48k）。

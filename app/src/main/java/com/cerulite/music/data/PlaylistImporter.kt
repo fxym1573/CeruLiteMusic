@@ -86,23 +86,7 @@ object PlaylistImporter {
 
     fun fromV3Track(pluginId: String, track: V3Track): ImportedTrack {
         val ref = track.ref.copy(pluginId = track.ref.pluginId.ifBlank { pluginId })
-        val raw = JSONObject().apply {
-            put("songmid", ref.id)
-            put("name", track.title)
-            put("singer", track.subtitle)
-            put("albumName", track.albumTitle)
-            put("interval", formatInterval(track.durationMs))
-            put("img", track.artworkUrl.orEmpty())
-            put("source", ref.providerId)
-            put("pluginId", ref.pluginId)
-            put("providerId", ref.providerId)
-            put("resourceId", ref.id)
-            put("kind", ref.kind)
-            put("scope", ref.scope)
-            put("connectionId", ref.connectionId)
-            put("data", ref.data)
-        }.toString()
-        return ImportedTrack(
+        val imported = ImportedTrack(
             songmid = ref.id,
             name = track.title,
             singer = track.subtitle,
@@ -117,6 +101,48 @@ object PlaylistImporter {
             scope = ref.scope,
             connectionId = ref.connectionId,
             data = ref.data,
+        )
+        return imported.copy(raw = rawOf(imported))
+    }
+
+    /** 序列化单曲元数据，供备份与外部备份导入写入 imported_songs 表。 */
+    fun rawOf(track: ImportedTrack): String = JSONObject().apply {
+        put("songmid", track.songmid)
+        put("name", track.name)
+        put("singer", track.singer)
+        put("albumName", track.albumName)
+        put("interval", track.interval)
+        put("img", track.img)
+        put("source", track.source)
+        put("pluginId", track.pluginId)
+        put("providerId", track.providerId)
+        put("resourceId", track.resourceId)
+        put("kind", track.kind)
+        put("scope", track.scope)
+        put("connectionId", track.connectionId)
+        put("data", track.data)
+    }.toString()
+
+    fun parseTrack(raw: String?): ImportedTrack? {
+        if (raw.isNullOrBlank()) return null
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val id = json.optString("resourceId").ifBlank { json.optString("songmid") }
+        if (id.isBlank()) return null
+        return ImportedTrack(
+            songmid = json.optString("songmid", id),
+            name = json.optString("name", ""),
+            singer = json.optString("singer", ""),
+            albumName = json.optString("albumName", ""),
+            interval = json.optString("interval", ""),
+            img = json.optString("img", ""),
+            source = json.optString("source", ""),
+            pluginId = json.optString("pluginId", ""),
+            providerId = json.optString("providerId", ""),
+            resourceId = id,
+            kind = json.optString("kind", "track"),
+            scope = json.optString("scope", ""),
+            connectionId = json.optString("connectionId", ""),
+            data = json.optString("data", ""),
             raw = raw,
         )
     }
@@ -216,27 +242,7 @@ object PlaylistImporter {
         )
     }
 
-    fun restore(raw: String): Song {
-        val json = JSONObject(raw)
-        return toSong(
-            ImportedTrack(
-                songmid = json.optString("songmid", ""),
-                name = json.optString("name", ""),
-                singer = json.optString("singer", ""),
-                albumName = json.optString("albumName", ""),
-                interval = json.optString("interval", ""),
-                img = json.optString("img", ""),
-                source = json.optString("source", ""),
-                pluginId = json.optString("pluginId", ""),
-                providerId = json.optString("providerId", ""),
-                resourceId = json.optString("resourceId", ""),
-                kind = json.optString("kind", "track"),
-                scope = json.optString("scope", ""),
-                connectionId = json.optString("connectionId", ""),
-                data = json.optString("data", ""),
-            )
-        )
-    }
+    fun restore(raw: String): Song = toSong(parseTrack(raw) ?: error("无效的歌曲数据"))
 
     private fun parse(json: JSONObject): ImportedTrack {
         val source = json.opt("source")?.toString().orEmpty()

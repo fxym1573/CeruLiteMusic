@@ -6,6 +6,7 @@ import com.cerulite.music.data.plugin.v3.V3ActionRegistry
 import com.cerulite.music.data.plugin.v3.V3ArtifactReader
 import com.cerulite.music.data.plugin.v3.V3DescriptorProjector
 import com.cerulite.music.data.plugin.v3.V3PlaybackFailure
+import com.cerulite.music.data.plugin.v3.V3PluginStorage
 import com.cerulite.music.data.plugin.v3.V3ProviderRegistry
 import com.cerulite.music.data.plugin.v3.V3ResolvedMedia
 import com.cerulite.music.data.plugin.v3.V3ResourceRef
@@ -35,6 +36,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** 网络导入时用户指定的音源类型；决定采用哪条解析路径，并随插件一并持久化。 */
@@ -912,6 +914,89 @@ object JsPluginRepository {
         save(context, all(context).map { if (it.id == id) it.copy(enabled = enabled) else it })
     }
 
+    /**
+     * 插件把最新 tag_name 写入自身 KV 缓存后通知宿主：
+     * 用缓存值替换本地插件源码中的 APP_VERSION / manifest.version 并重新导入，使磁盘文件同步更新。
+     */
+    fun onRuntimeVersionReported(context: Context, pluginId: String, version: String) {
+        val tag = normalizeRuntimeVersion(version) ?: return
+        val flag = versionSyncInFlight.getOrPut(pluginId) { AtomicBoolean(false) }
+        if (!flag.compareAndSet(false, true)) return
+        versionSyncScope.launch {
+            try {
+                reconcileRuntimeVersion(context.applicationContext, pluginId, tag)
+            } catch (e: Exception) {
+                AppLogger.error(context.applicationContext, TAG, "同步插件运行时版本失败", e)
+            } finally {
+                flag.set(false)
+            }
+        }
+    }
+
+    private val versionSyncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val versionSyncInFlight = ConcurrentHashMap<String, AtomicBoolean>()
+    private val runtimeVersionPattern = Regex("""^\d+(\.\d+)*$""")
+    private val appVersionDecl = Regex("""var\s+APP_VERSION\s*=\s*"[^"]*"""")
+    private val manifestVersionDecl = Regex("""version\s*:\s*"[^"]*"""")
+
+    private fun normalizeRuntimeVersion(raw: String): String? =
+        raw.trim().removePrefix("v").removePrefix("V")
+            .takeIf { runtimeVersionPattern.matches(it) }
+
+    private fun replaceQuotedValue(match: MatchResult, value: String): String {
+        val seg = match.value
+        return seg.substring(0, seg.indexOf('"') + 1) + value + seg.substring(seg.lastIndexOf('"'))
+    }
+
+    /** 仅替换源码中的 APP_VERSION 常量与 manifest.version，不触碰其它同名文本。 */
+    private fun patchAppVersion(code: String, version: String): String {
+        var out = code
+        appVersionDecl.find(out)?.let { m ->
+            out = out.substring(0, m.range.first) + replaceQuotedValue(m, version) + out.substring(m.range.last + 1)
+        }
+        val marker = "exports.manifest = {"
+        val idx = out.indexOf(marker)
+        if (idx >= 0) {
+            manifestVersionDecl.find(out, idx + marker.length)?.let { m ->
+                out = out.substring(0, m.range.first) + replaceQuotedValue(m, version) + out.substring(m.range.last + 1)
+            }
+        }
+        return out
+    }
+
+    private suspend fun reconcileRuntimeVersion(context: Context, pluginId: String, reported: String) {
+        val plugin = all(context).firstOrNull { it.id == pluginId } ?: return
+        if (!plugin.isV3) return
+        // 与插件约定相同的缓存 key：优先采用插件实际写入的 tag_name。
+        val cached = V3PluginStorage.get(context, pluginId, "qingmusic_app_version")
+            ?.let { normalizeRuntimeVersion(it) } ?: reported
+        val localCode = withContext(Dispatchers.IO) {
+            File(pluginsDir(context), plugin.fileName).readText(Charsets.UTF_8)
+        }
+        val currentVersion = appVersionDecl.find(localCode)?.value
+            ?.substringAfter('"')?.substringBefore('"')
+            ?.let { normalizeRuntimeVersion(it) }
+        if (!SourceUpdateSettings.isNewerVersion(cached, currentVersion.orEmpty())) return
+        // 以最新私有模板为基线，避免写回版本号时丢掉模板上的其它改动。
+        val baseCode = if (PrivateTemplateSource.isTriggerInput(plugin.origin)) {
+            runCatching { PrivateTemplateSource.resolveTemplate(plugin.origin) }.getOrNull() ?: localCode
+        } else localCode
+        val patched = patchAppVersion(baseCode, cached)
+        if (patched == localCode) return
+        // 落盘前校验替换结果，避免坏文件覆盖现有插件。
+        val descriptor = V3DescriptorProjector.project(V3StaticArtifactReader.read(patched))
+        if (descriptor.version != cached) return
+        val beforeOrder = all(context).map { it.id }
+        val wasEnabled = plugin.enabled
+        V3SandboxManager.destroy(pluginId)
+        importCode(context, patched, plugin.origin, plugin.sourceType)
+        if (!wasEnabled) setEnabled(context, pluginId, false)
+        reorder(context, beforeOrder)
+        val updated = all(context).firstOrNull { it.id == pluginId }
+        if (updated?.isV3 == true && updated.enabled) activateV3(context, updated)
+        AppLogger.info(context, TAG, "插件 ${plugin.name} 本地 APP_VERSION 已同步为 $cached 并重新导入")
+    }
+
     @Synchronized
     fun remove(context: Context, id: String) {
         val plugin = all(context).firstOrNull { it.id == id } ?: return
@@ -1033,19 +1118,21 @@ object JsPluginRepository {
         url: String,
         sourceType: PluginSourceType = PluginSourceType.AUTO,
     ): ImportResult {
+        val privateTemplate = PrivateTemplateSource.isTriggerInput(url)
         val code = withContext(Dispatchers.IO) {
             PrivateTemplateSource.resolveTemplate(url) ?: downloadText(url)
         }
+        val origin = if (privateTemplate) PrivateTemplateSource.TEMPLATE_ORIGIN else url
         // 订阅清单（如 MusicFree 的 mf.json）：{"plugins":[{name,url,version}...]}
         if (looksLikeSubscription(code)) {
-            val imported = importSubscription(context, code, url, sourceType)
+            val imported = importSubscription(context, code, origin, sourceType)
             if (imported.isEmpty()) throw IllegalStateException("订阅清单中没有可导入的音源")
             val first = imported.first()
             // 聚合插件：内部含 N 个平台，但对外只是一个插件；提示里按平台数展示。
             val displayCount = if (first.isAggregateMusicFree) first.aggregateMembers.size else imported.size
             return ImportResult(first, displayCount)
         }
-        return ImportResult(importCode(context, code, url, sourceType), 1)
+        return ImportResult(importCode(context, code, origin, sourceType), 1)
     }
 
     suspend fun importUrl(
@@ -1220,6 +1307,7 @@ object JsPluginRepository {
         keyword: String,
         providerIds: List<String> = emptyList(),
         maxPages: Int? = null,
+        cursors: Map<String, String?> = emptyMap(),
     ): Map<String, V3TrackPage> {
         if (!plugin.enabled || keyword.isBlank()) return emptyMap()
         val sandbox = try {
@@ -1229,15 +1317,22 @@ object JsPluginRepository {
             return emptyMap()
         }
         val targets = providerIds.ifEmpty { V3ProviderRegistry.registeredProviders(plugin.id).toList() }
-        // 聚合搜索（多平台）只取每个平台第一页：各平台已并发，再串行翻 2 页只是白白
-        // 累加耗时（实测翻 3 页 ≈ 1.7s，取 1 页 ≈ 0.8s），而聚合本身不支持翻页加载更多，
-        // 每平台 20 条 × 7 ≈ 140 条已足够首屏。单平台搜索保留用户的翻页设置。
-        val effectiveMaxPages = if (targets.size > 1) 1 else (maxPages ?: PlayerSettings.getSearchMaxPages(context))
+        // 单次入口（未传 cursors）对多平台只取每平台第一页：各平台已并发，
+        // 首屏更快；搜索页的单平台与聚合均走 searchPage()，由用户上拉逐页触发，
+        // 直到「各线路最多加载页数」上限。
+        val effectiveMaxPages = if (cursors.isNotEmpty()) {
+            maxPages ?: 1
+        } else if (targets.size > 1) {
+            1
+        } else {
+            maxPages ?: PlayerSettings.getSearchMaxPages(context)
+        }
         return V3ProviderRegistry.searchAll(
             pluginId = plugin.id,
             query = keyword,
             providerIds = targets,
             maxPages = effectiveMaxPages,
+            cursors = cursors,
         )
     }
 
@@ -2490,6 +2585,134 @@ object JsPluginRepository {
             searchCache[cacheKey] = SearchCacheEntry(final, System.currentTimeMillis())
         }
         return final
+    }
+
+    /** 逐页搜索结果：本页歌曲 + 各线路下一页游标（null 表示该线路已到底）。 */
+    data class SearchPageResult(
+        val songs: List<Song>,
+        val cursors: Map<String, String?>,
+        val hasMore: Boolean,
+    )
+
+    /**
+     * 聚合搜索逐页加载：每次只让各平台拉取一页，游标由调用方保存，
+     * 上拉到底时带上上一页游标再拉下一页，直到达到「各线路最多加载页数」或所有线路到底。
+     * 不走 searchCache（分页游标不同，缓存键会失效）。
+     */
+    suspend fun searchPage(
+        context: Context,
+        keyword: String,
+        providerIds: List<String>,
+        cursors: Map<String, String?> = emptyMap(),
+    ): SearchPageResult {
+        if (keyword.isBlank()) return SearchPageResult(emptyList(), emptyMap(), false)
+        val providerFilter = providerIds.toSet()
+        val enabled = all(context).filter { it.enabled }
+        val tStart = System.currentTimeMillis()
+        val result = mutableListOf<Song>()
+        val nextCursors = linkedMapOf<String, String?>()
+        enabled.forEach { plugin ->
+            try {
+                if (plugin.isV3) {
+                    val prefix = "${plugin.id}::"
+                    val available = V3ProviderRegistry.registeredProviders(plugin.id)
+                        .ifEmpty { plugin.sources.toSet() }
+                    val targets = available.filter {
+                        (providerFilter.isEmpty() || it in providerFilter) &&
+                            SourceProviderStore.isProviderEnabled(context, plugin.id, it)
+                    }.toList()
+                    if (targets.isEmpty()) return@forEach
+                    val pluginCursors = if (cursors.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        cursors.filterKeys { it.startsWith(prefix) }
+                            .mapKeys { it.key.removePrefix(prefix) }
+                            .filterValues { !it.isNullOrBlank() }
+                    }
+                    // 后续页只请求上一页仍有 nextCursor 的线路。
+                    val activeTargets = if (cursors.isEmpty()) {
+                        targets
+                    } else {
+                        targets.filter { it in pluginCursors }
+                    }
+                    if (activeTargets.isEmpty()) return@forEach
+                    v3Search(context, plugin, keyword, activeTargets, maxPages = 1, cursors = pluginCursors)
+                        .forEach { (providerId, page) ->
+                            val songs = V3SongMapper.map(plugin, page)
+                            SongRegistry.registerAll(songs)
+                            result += songs
+                            val next = page.nextCursor?.takeIf { it.isNotBlank() && page.items.isNotEmpty() }
+                            nextCursors["$prefix$providerId"] = next
+                        }
+                } else if (cursors.isEmpty()) {
+                    // 非 V3 插件不支持游标，只在首页返回一次，之后不再续页。
+                    if (plugin.isAggregateMusicFree) {
+                        val songs = musicFreeAggregateSearch(context, plugin, keyword, providerFilter)
+                        SongRegistry.registerAll(songs)
+                        result += songs
+                    } else if (providerFilter.isEmpty()) {
+                        val code = withContext(Dispatchers.IO) {
+                            File(pluginsDir(context), plugin.fileName).readText(Charsets.UTF_8)
+                        }
+                        if (plugin.sourceType == PluginSourceType.MUSICFREE) {
+                            val tracks = JsPluginRuntime.musicFreeSearch(context.applicationContext, code, keyword)
+                            tracks.forEach { track ->
+                                val key = "${plugin.id}::${track.id}"
+                                result += Song(
+                                    id = -stableHash(key),
+                                    title = track.name,
+                                    artist = track.artist,
+                                    album = plugin.name,
+                                    albumId = 0L,
+                                    durationMs = 0L,
+                                    uri = "ceru-v3://mf/${-stableHash(key)}",
+                                    filePath = "",
+                                    dateAdded = System.currentTimeMillis(),
+                                    coverUrl = track.cover,
+                                    sourceType = SongSource.PLUGIN,
+                                    pluginId = plugin.id,
+                                    providerId = "mf_0",
+                                    resourceRef = org.json.JSONObject().apply {
+                                        put("id", track.id)
+                                        put("data", runCatching { org.json.JSONObject(track.rawItem) }
+                                            .getOrDefault(org.json.JSONObject()))
+                                    }.toString(),
+                                    availableQualities = musicFreeQualities(track.rawItem),
+                                )
+                            }
+                        } else {
+                            val tracks = JsPluginRuntime.search(context.applicationContext, code, keyword)
+                            tracks.forEach { track ->
+                                val key = "${plugin.id}::${track.id}"
+                                result += Song(
+                                    id = -stableHash(key),
+                                    title = track.name,
+                                    artist = track.artist,
+                                    album = plugin.name,
+                                    albumId = 0L,
+                                    durationMs = 0L,
+                                    uri = track.url,
+                                    filePath = "",
+                                    dateAdded = System.currentTimeMillis(),
+                                    coverUrl = track.cover,
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                logPluginFailure(context, plugin.name, "分页搜索失败", e)
+            }
+        }
+        val final = result.distinctBy { it.uri }
+        val hasMore = nextCursors.values.any { !it.isNullOrBlank() }
+        AppLogger.info(
+            context, TAG,
+            "分页搜索完成 keyword=$keyword cursorsIn=${cursors.size} songs=${final.size} " +
+                "cursorsOut=${nextCursors.filterValues { !it.isNullOrBlank() }.size} hasMore=$hasMore " +
+                "cost=${System.currentTimeMillis() - tStart}ms",
+        )
+        return SearchPageResult(final, nextCursors, hasMore)
     }
 
     @Synchronized

@@ -6,6 +6,7 @@ mitm/
 
 # WorkBuddy 工作记录
 .workbuddy/
+*.miora
 
 # IDE / 编辑器
 .idea/

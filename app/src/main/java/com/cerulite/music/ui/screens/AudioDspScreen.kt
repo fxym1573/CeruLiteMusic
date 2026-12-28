@@ -67,7 +67,7 @@ private val TAB_LABELS = listOf("音效", "均衡器", "高级音效")
 /** 均衡器滑杆固定可见频段数（按样图一屏 7 轨道）。 */
 private const val EQ_VISIBLE_BANDS = 7
 
-/** OPPO 混响节点 main_gain / wet_gain 归一化后的干湿权重。 */
+/** 混响节点 main_gain / wet_gain 归一化后的干湿权重。 */
 private fun reverbWeightSum(effect: AudioDspSettings.SoundEffect): Int =
     if (effect.reverbIr.isNotBlank()) effect.reverbMainGain + effect.reverbWetGain else 0
 
@@ -360,84 +360,173 @@ private fun EffectsTab(
     onUseEffect: (AudioDspSettings.SoundEffect) -> Unit,
     onToggleMaster: (Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
     val effects = AudioDspSettings.RECOMMENDED_EFFECTS
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("推荐音效", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "系统音效  ⓘ",
-                fontSize = 13.sp,
-                color = Brand,
-                modifier = Modifier.clickable {
-                    AppToast.show(context, "系统音效由设备提供，此处展示本机预设音效", AppToast.SHORT)
-                },
-            )
-        }
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .padding(bottom = 92.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                for (row in 0 until (effects.size + 1) / 2) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (col in 0..1) {
-                            val index = row * 2 + col
-                            if (index < effects.size) {
-                                val effect = effects[index]
-                                val active = masterOn && activeEffectName == effect.name
-                                SoundEffectCard(
-                                    effect = effect,
-                                    active = active,
-                                    onUse = { onUseEffect(effect) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-
+    var showSystemTip by remember { mutableStateOf(false) }
+    val tipBlue = Color(0xFF117AFF)
+    val brandColor = Brand
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                    .height(60.dp)
-                    .shadow(elevation = 6.dp, shape = RoundedCornerShape(16.dp))
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
+                    .height(48.dp)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RecommendedEffectIcon()
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "推荐使用：$recommendedEffectName",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(10.dp))
-                DspSwitch(checked = masterOn, onCheckedChange = onToggleMaster)
+                Text("推荐音效", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier.clickable { showSystemTip = !showSystemTip },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("系统音效", fontSize = 13.sp, color = Brand)
+                    Spacer(Modifier.width(4.dp))
+                    Canvas(modifier = Modifier.size(15.dp)) {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val unit = size.minDimension / 15f
+                        drawCircle(color = brandColor, radius = size.minDimension / 2f)
+                        val stroke = 1.5f * unit
+                        drawLine(
+                            color = Color.White,
+                            start = Offset(cx, cy - 3.5f * unit),
+                            end = Offset(cx, cy + 0.5f * unit),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = stroke / 2f,
+                            center = Offset(cx, cy + 3f * unit),
+                        )
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    for (row in 0 until (effects.size + 1) / 2) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            for (col in 0..1) {
+                                val index = row * 2 + col
+                                if (index < effects.size) {
+                                    val effect = effects[index]
+                                    val active = masterOn && activeEffectName == effect.name
+                                    SoundEffectCard(
+                                        effect = effect,
+                                        active = active,
+                                        onUse = { onUseEffect(effect) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .height(60.dp)
+                        .shadow(elevation = 6.dp, shape = RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RecommendedEffectIcon()
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "推荐使用：$recommendedEffectName",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    DspSwitch(checked = masterOn, onCheckedChange = onToggleMaster)
+                }
+            }
+        }
+
+        if (showSystemTip) {
+            // 点击气泡外任意处或关闭按钮即可收起
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { showSystemTip = false },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 54.dp, start = 12.dp, end = 14.dp),
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .size(18.dp, 10.dp)
+                            .align(Alignment.End)
+                            .padding(end = 26.dp),
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        drawPath(
+                            Path().apply {
+                                moveTo(0f, h)
+                                lineTo(w, 0f)
+                                lineTo(w, h)
+                                close()
+                            },
+                            color = tipBlue,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(elevation = 6.dp, shape = RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(tipBlue)
+                            .padding(start = 18.dp, end = 14.dp, top = 18.dp, bottom = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "为了保证App新的音效体验，请您先关闭系统音效后再试听，避免音频失真(操作方法:在系统音效界面点击关闭杜比全景声或切换到原声)。",
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.28f))
+                                .clickable { showSystemTip = false },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "×",
+                                fontSize = 20.sp,
+                                color = Color.White,
+                                lineHeight = 20.sp,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.cerulite.music.data.plugin.v3
 
 import android.content.Context
+import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.util.AppLogger
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -156,6 +157,11 @@ class V3RpcDispatcher(
 
             "log.debug", "log.info", "log.warn", "log.error" -> {
                 AppLogger.debug(context.applicationContext, TAG, params.optString("message", ""))
+                JSONObject().put("ok", true)
+            }
+            "plugin.version.report" -> {
+                val version = params.optString("version", "")
+                JsPluginRepository.onRuntimeVersionReported(context.applicationContext, pluginId, version)
                 JSONObject().put("ok", true)
             }
             "ui.toast" -> {

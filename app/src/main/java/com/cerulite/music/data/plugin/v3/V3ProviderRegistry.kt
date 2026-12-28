@@ -43,10 +43,11 @@ object V3ProviderRegistry {
         providerIds: List<String> = V3RuntimeState.providers(pluginId).toList(),
         limit: Int = 20,
         maxPages: Int = 3,
+        cursors: Map<String, String?> = emptyMap(),
     ): Map<String, V3TrackPage> {
         val pages = maxPages.coerceIn(1, 100)
         val searchStart = System.currentTimeMillis()
-        AppLogger.warn("V3ProviderRegistry", "searchAll START plugin=$pluginId q=$query providers=${providerIds.size} pages=$pages")
+        AppLogger.warn("V3ProviderRegistry", "searchAll START plugin=$pluginId q=$query providers=${providerIds.size} pages=$pages cursors=${cursors.size}")
         // 聚合平台传入的是全部真实 providerId。必须并发搜索，否则 7 个平台逐个串行
         // （每个约 1s）会累积成 7~8s，远慢于服务端并发聚合。
         // 每个 provider 用独立协程，内部翻页仍串行；结果按 providerIds 原顺序归并。
@@ -57,7 +58,7 @@ object V3ProviderRegistry {
                     try {
                         val items = mutableListOf<V3Track>()
                         val seen = mutableSetOf<String>()
-                        var cursor: String? = null
+                        var cursor: String? = cursors[providerId]
                         var nextCursor: String? = null
                         var totalEstimate: Int? = null
                         for (pageIndex in 0 until pages) {

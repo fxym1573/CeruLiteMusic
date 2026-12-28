@@ -124,7 +124,9 @@ object SourceUpdateSettings {
     }
 
     fun isNetworkOrigin(origin: String): Boolean =
-        origin.startsWith("http://", ignoreCase = true) || origin.startsWith("https://", ignoreCase = true)
+        origin.startsWith("http://", ignoreCase = true) ||
+            origin.startsWith("https://", ignoreCase = true) ||
+            PrivateTemplateSource.isTemplateOrigin(origin)
 
     /** 仅按数字版本号比较；无法解析或版本相同时返回 false。 */
     fun isNewerVersion(remote: String, current: String): Boolean {
@@ -159,11 +161,13 @@ object SourceUpdateSettings {
                 batch.map { plugin ->
                     async(Dispatchers.IO) {
                         try {
-                            // 私有模板源的版本号来自公开 Releases，不需要 PAT；
-                            // 且未输入 PAT 时不生成待确认更新，避免用户确认后无法应用。
-                            val remoteVersion = if (PrivateTemplateSource.isTriggerUrl(plugin.origin)) {
-                                PrivateTemplateSource.fetchLatestAppVersion()
-                                    ?.takeIf { PrivateTemplateSource.getSessionPat() != null }
+                            // 私有模板源的版本号取自模板内置 manifest.version；
+                            // 未输入 PAT 时不生成待确认更新，避免用户确认后无法应用。
+                            val remoteVersion = if (
+                                PrivateTemplateSource.isTemplateOrigin(plugin.origin) &&
+                                PrivateTemplateSource.getSessionPat() == null
+                            ) {
+                                null
                             } else {
                                 val code = JsPluginRepository.fetchCode(plugin.origin)
                                 JsPluginRepository.peekVersion(appContext, code, plugin.sourceType)

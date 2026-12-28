@@ -13,7 +13,10 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -49,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,11 +60,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.cerulite.music.R
+import com.cerulite.music.data.BackupManager
+import com.cerulite.music.data.ExternalBackupKind
+import com.cerulite.music.data.ExternalBackupPlaylist
+import com.cerulite.music.data.ExternalPlaylistBackup
 import com.cerulite.music.data.FavoritePlaylistStore
 import com.cerulite.music.data.JsPluginRepository
 import com.cerulite.music.data.MusicRepository
@@ -71,6 +83,7 @@ import com.cerulite.music.data.Song
 import com.cerulite.music.data.SongRegistry
 import com.cerulite.music.data.SongSortMode
 import com.cerulite.music.data.SongSource
+import com.cerulite.music.data.plugin.v3.BuiltinPlaylistImporter
 import com.cerulite.music.data.plugin.v3.V3ImporterRegistry
 import com.cerulite.music.data.plugin.v3.V3RuntimeState
 import com.cerulite.music.player.PlayerRepository
@@ -97,6 +110,7 @@ private data class PlatformImportOption(
     val instructions: List<String>,
     val examples: List<Pair<String, String>>,
     val pluginName: String,
+    val builtin: Boolean = false,
 )
 
 private val playlistCategories = listOf(
@@ -112,6 +126,23 @@ private val playlistCategories = listOf(
 
 // 与 playlistCategories 一一对应；综合/自建不绑定平台。
 private val playlistCategoryProviders = listOf(null, null, "wy", "kw", "tx", "kg", "qs", "bili")
+
+/** 歌单分类下拉选项持久化；默认「综合」（索引 0）。 */
+private object PlaylistCategoryPrefs {
+    private const val PREF_NAME = "cerulite_playlist_category"
+    private const val KEY_SELECTED = "selected_category"
+    private const val DEFAULT = 0
+
+    fun read(context: Context): Int =
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_SELECTED, DEFAULT)
+            .coerceIn(playlistCategories.indices)
+
+    fun write(context: Context, index: Int) {
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_SELECTED, index.coerceIn(playlistCategories.indices)).apply()
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,16 +170,24 @@ fun PlaylistsScreen(
     var pendingRenameId by remember { mutableStateOf<Long?>(null) }
     var renameName by remember { mutableStateOf(TextFieldValue("")) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableIntStateOf(1) }
+    var selectedCategory by remember { mutableIntStateOf(PlaylistCategoryPrefs.read(context)) }
     var categoryExpanded by remember { mutableStateOf(false) }
     // 0：按添加时间降序（最新在前）；1：按添加时间升序（最早在前）
     var sortMode by remember { mutableIntStateOf(0) }
     var showSortSheet by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var showPlatformImport by remember { mutableStateOf(false) }
+    var showImportTutorial by remember { mutableStateOf(false) }
     var platformInput by remember { mutableStateOf("") }
     var selectedPlatformKey by remember { mutableStateOf("") }
     var platformImporting by remember { mutableStateOf(false) }
+    // 导入弹窗 Tab：0 外部平台 / 1 轻澜备份 / 2 LX 备份 / 3 MusicFree
+    var importTab by remember { mutableIntStateOf(0) }
+    var backupPickerKind by remember { mutableStateOf(ExternalBackupKind.LIGHT) }
+    var backupFileName by remember { mutableStateOf("") }
+    var backupPlaylists by remember { mutableStateOf<List<ExternalBackupPlaylist>>(emptyList()) }
+    var selectedBackupIndices by remember { mutableStateOf(setOf<Int>()) }
+    var backupRestoring by remember { mutableStateOf(false) }
     var favoriteRevision by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
@@ -199,31 +238,54 @@ fun PlaylistsScreen(
 
     val pluginVersion by JsPluginRepository.updated.observeAsState(0)
     val platformOptions = remember(pluginVersion) {
-        JsPluginRepository.all(context)
+        // 内置导入器提供标准平台名与通用解析；插件仅补充内置未覆盖的平台
+        val builtinOptions = BuiltinPlaylistImporter.descriptor(context)?.importers.orEmpty()
+            .map { importer ->
+                PlatformImportOption(
+                    key = "${BuiltinPlaylistImporter.PLUGIN_ID}:${importer.id}",
+                    pluginId = BuiltinPlaylistImporter.PLUGIN_ID,
+                    importerId = importer.id,
+                    providerId = importer.providerId,
+                    title = importer.title.ifBlank { importer.id },
+                    description = importer.description,
+                    placeholder = importer.placeholder,
+                    instructions = importer.instructions,
+                    examples = importer.examples.map { it.label to it.value },
+                    pluginName = "内置导入",
+                    builtin = true,
+                )
+            }
+        val builtinProviders = builtinOptions.map { it.providerId }.toSet()
+        val pluginOptions = JsPluginRepository.all(context)
             .filter { it.enabled && it.isV3 }
             .flatMap { plugin ->
                 val descriptor = JsPluginRepository.pluginDescriptor(context, plugin)
-                (descriptor?.importers.orEmpty()).map { importer ->
-                    PlatformImportOption(
-                        key = "${plugin.id}:${importer.id}",
-                        pluginId = plugin.id,
-                        importerId = importer.id,
-                        providerId = importer.providerId,
-                        title = importer.title.ifBlank { importer.id },
-                        description = importer.description,
-                        placeholder = importer.placeholder,
-                        instructions = importer.instructions,
-                        examples = importer.examples.map { it.label to it.value },
-                        pluginName = plugin.name,
-                    )
-                }
+                (descriptor?.importers.orEmpty())
+                    .filter { it.providerId !in builtinProviders }
+                    .map { importer ->
+                        PlatformImportOption(
+                            key = "${plugin.id}:${importer.id}",
+                            pluginId = plugin.id,
+                            importerId = importer.id,
+                            providerId = importer.providerId,
+                            title = importer.title.ifBlank { importer.id },
+                            description = importer.description,
+                            placeholder = importer.placeholder,
+                            instructions = importer.instructions,
+                            examples = importer.examples.map { it.label to it.value },
+                            pluginName = plugin.name,
+                        )
+                    }
             }
+        builtinOptions + pluginOptions
     }
-    val platformSourceName = platformOptions.firstOrNull()?.pluginName
-        ?: JsPluginRepository.all(context)
-            .firstOrNull { it.enabled && it.sources.isNotEmpty() }
-            ?.name?.takeIf { it.isNotBlank() }
-        ?: context.getString(R.string.source_default)
+    val platformSourceName = if (platformOptions.any { !it.builtin }) {
+        platformOptions.firstOrNull()?.pluginName
+            ?: JsPluginRepository.all(context)
+                .firstOrNull { it.enabled && it.sources.isNotEmpty() }
+                ?.name?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.source_default)
+    } else "内置导入"
 
     val categoryLabel = stringResource(playlistCategories[selectedCategory])
 
@@ -341,6 +403,114 @@ fun PlaylistsScreen(
         }
     }
 
+    fun clearBackupSelection() {
+        backupFileName = ""
+        backupPlaylists = emptyList()
+        selectedBackupIndices = emptySet()
+    }
+
+    // 每次关闭导入弹窗都清空备份选择与 Tab，下次打开需重新选择备份文件
+    LaunchedEffect(showPlatformImport) {
+        if (!showPlatformImport) {
+            importTab = 0
+            clearBackupSelection()
+        }
+    }
+
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val kind = backupPickerKind
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val displayName = context.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                    } ?: "backup"
+                    val expectedExt = when (kind) {
+                        ExternalBackupKind.LX -> ".lxmc"
+                        else -> ".json"
+                    }
+                    require(displayName.endsWith(expectedExt, ignoreCase = true)) {
+                        "请选择 $expectedExt 格式的备份文件"
+                    }
+                    val text = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.readBytes().toString(Charsets.UTF_8)
+                    } ?: error("读取备份文件失败")
+                    displayName to ExternalPlaylistBackup.parse(kind, text)
+                }
+            }
+            result.onSuccess { (name, items) ->
+                if (items.isEmpty()) {
+                    clearBackupSelection()
+                    AppToast.show(context, "该备份文件中没有歌单，请重新选择包含歌单的备份文件", AppToast.SHORT)
+                } else {
+                    backupFileName = name
+                    backupPlaylists = items
+                    selectedBackupIndices = items.indices.toSet()
+                }
+            }.onFailure { error ->
+                clearBackupSelection()
+                AppToast.show(context, "解析备份失败：${error.message.orEmpty()}", AppToast.LONG)
+            }
+        }
+    }
+
+    fun runBackupPlaylistRestore() {
+        val selected = backupPlaylists.filter { it.index in selectedBackupIndices }
+        if (selected.isEmpty()) {
+            AppToast.show(context, "请先选择要恢复的歌单", AppToast.SHORT)
+            return
+        }
+        backupRestoring = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val enabledPlugins = JsPluginRepository.all(context).filter { it.enabled && it.isV3 }
+                    val pluginProviders = enabledPlugins.associate { plugin ->
+                        plugin.id to (JsPluginRepository.pluginDescriptor(context, plugin)?.providers?.map { it.id }.orEmpty())
+                    }
+                    selected.forEach { playlist ->
+                        val providers = playlist.tracks.mapNotNull { it.providerId.ifBlank { it.source } }.distinct()
+                        val origin = if (playlist.provider.isNotBlank()) {
+                            PlaylistStore.ORIGIN_IMPORTED_PREFIX + providers.joinToString(",")
+                        } else PlaylistStore.ORIGIN_SELF
+                        val targetId = store.findPlaylists(playlist.name, origin).firstOrNull() ?: store.create(playlist.name, origin)
+                        playlist.tracks.forEach { track ->
+                            val provider = track.providerId.ifBlank { track.source }
+                            val pluginId = track.pluginId.ifBlank {
+                                enabledPlugins.firstOrNull { plugin ->
+                                    pluginProviders[plugin.id]?.contains(provider) == true
+                                }?.id.orEmpty()
+                            }
+                            val resolved = track.copy(pluginId = pluginId, providerId = provider)
+                            val song = PlaylistImporter.toSong(resolved)
+                            store.saveImportedSong(song.id, PlaylistImporter.rawOf(resolved))
+                            SongRegistry.register(song)
+                            store.add(targetId, song.id)
+                        }
+                    }
+                    BackupManager.changed.postValue((BackupManager.changed.value ?: 0) + 1)
+                    selected.size
+                }
+            }
+            backupRestoring = false
+            result.onSuccess { count ->
+                showPlatformImport = false
+                AppToast.show(context, "已恢复 $count 个歌单", AppToast.SHORT)
+                refreshKey++
+            }.onFailure { error ->
+                AppToast.show(context, "恢复歌单失败：${error.message.orEmpty()}", AppToast.LONG)
+            }
+        }
+    }
+
     LaunchedEffect(initialPlaylistId) {
         if (initialPlaylistId != null) {
             detailId = initialPlaylistId
@@ -352,6 +522,7 @@ fun PlaylistsScreen(
         V3RuntimeState.playlistImportRequests.collect { request ->
             selectedPlatformKey = "${request.pluginId}:${request.importerId}"
             platformInput = request.initialValue
+            importTab = 0
             showImport = false
             showPlatformImport = true
         }
@@ -367,9 +538,13 @@ fun PlaylistsScreen(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val plugin = JsPluginRepository.all(context).firstOrNull { it.id == option.pluginId }
-                        ?: error("插件 ${option.pluginName} 未安装")
-                    JsPluginRepository.activateV3(context, plugin)
+                    if (option.builtin) {
+                        BuiltinPlaylistImporter.activate(context)
+                    } else {
+                        val plugin = JsPluginRepository.all(context).firstOrNull { it.id == option.pluginId }
+                            ?: error("插件 ${option.pluginName} 未安装")
+                        JsPluginRepository.activateV3(context, plugin)
+                    }
                     val collected = V3ImporterRegistry.collect(
                         pluginId = option.pluginId,
                         importerId = option.importerId,
@@ -377,7 +552,18 @@ fun PlaylistsScreen(
                         providerId = option.providerId,
                     )
                     if (collected.tracks.isEmpty()) error("没有找到可导入的歌曲")
-                    val imported = collected.tracks.map { PlaylistImporter.fromV3Track(option.pluginId, it) }
+                    // 内置导入器只负责拉歌单元数据，导入歌曲的 pluginId 按实际平台指向对应音源插件
+                    val enabledPlugins = JsPluginRepository.all(context).filter { it.enabled && it.isV3 }
+                    val imported = collected.tracks.map { track ->
+                        val pluginId = if (option.builtin) {
+                            val needProvider = track.ref.providerId.ifBlank { option.providerId }
+                            enabledPlugins.firstOrNull { plugin ->
+                                JsPluginRepository.pluginDescriptor(context, plugin)
+                                    ?.providers?.any { it.id == needProvider } == true
+                            }?.id.orEmpty()
+                        } else option.pluginId
+                        PlaylistImporter.fromV3Track(pluginId, track)
+                    }
                     val name = collected.name.ifBlank {
                         context.getString(R.string.playlist_import_default_name,
                             SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()))
@@ -537,6 +723,7 @@ fun PlaylistsScreen(
                                         },
                                         onClick = {
                                             selectedCategory = index
+                                            PlaylistCategoryPrefs.write(context, index)
                                             categoryExpanded = false
                                         },
                                         trailingIcon = {
@@ -1066,6 +1253,7 @@ fun PlaylistsScreen(
                         icon = Icons.Filled.Public,
                         showChevron = true,
                         onClick = {
+                            importTab = 0
                             showImport = false
                             showPlatformImport = true
                         },
@@ -1079,116 +1267,378 @@ fun PlaylistsScreen(
     if (showPlatformImport) {
         val selected = platformOptions.firstOrNull { it.key == selectedPlatformKey }
             ?: platformOptions.firstOrNull()
-        AlertDialog(
-            onDismissRequest = { if (!platformImporting) showPlatformImport = false },
-            title = {
-                Text(
-                    text = selected?.title?.let { "导入 $it 歌单" }
-                        ?: stringResource(R.string.playlist_import_from_platform),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+        val importGreen = Color(0xFF2BB673)
+        val buttonGreen = Color(0xFF63D69A)
+        val buttonGreenDisabled = Color(0xFFC8EBD9)
+        val importTabs = listOf("外部平台", "轻澜备份", "LX 备份", "MusicFree")
+        val currentBackupKind = when (importTab) {
+            1 -> ExternalBackupKind.LIGHT
+            2 -> ExternalBackupKind.LX
+            else -> ExternalBackupKind.MUSICFREE
+        }
+        val backupHint = when (currentBackupKind) {
+            ExternalBackupKind.LIGHT -> "请选择本软件生成的 .json 备份文件"
+            ExternalBackupKind.LX -> "请选择 LX 备份生成的 .lxmc 文件"
+            ExternalBackupKind.MUSICFREE -> "请选择 MusicFree 导出的 .json 备份文件"
+        }
+        val pickBackup = {
+            backupPickerKind = currentBackupKind
+            backupLauncher.launch("*/*")
+        }
+        Dialog(
+            onDismissRequest = {
+                if (!platformImporting && !backupRestoring) showPlatformImport = false
             },
-            text = {
-                if (platformOptions.isEmpty()) {
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 8.dp,
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "导入歌单",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { showPlatformImport = false }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.cancel),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                     Text(
-                        text = stringResource(R.string.playlist_import_no_platform),
+                        text = "支持外部平台、轻澜备份、LX 备份与 MusicFree 备份",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.playlist_import_select_platform),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            platformOptions.take(4).forEach { option ->
-                                FilterChip(
-                                    selected = option.key == selected?.key,
-                                    onClick = {
-                                        selectedPlatformKey = option.key
-                                        platformInput = ""
-                                    },
-                                    label = { Text(option.title, fontSize = 12.sp) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = selected?.description?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.playlist_import_url_default_desc),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = platformInput,
-                            onValueChange = { platformInput = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = {
+                    Spacer(Modifier.height(18.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF2F3F5), RoundedCornerShape(12.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        importTabs.forEachIndexed { index, tab ->
+                            val isCurrent = index == importTab
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .then(
+                                        if (isCurrent) Modifier.shadow(2.dp, RoundedCornerShape(9.dp))
+                                        else Modifier,
+                                    )
+                                    .background(
+                                        if (isCurrent) MaterialTheme.colorScheme.surface
+                                        else Color.Transparent,
+                                    )
+                                    .clickable {
+                                        if (index != importTab) {
+                                            importTab = index
+                                            clearBackupSelection()
+                                        }
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
-                                    selected?.placeholder?.takeIf { it.isNotBlank() }
-                                        ?: stringResource(R.string.playlist_import_url_hint),
+                                    text = tab,
                                     fontSize = 13.sp,
-                                )
-                            },
-                            singleLine = true,
-                        )
-                        val examples = selected?.examples.orEmpty()
-                        val instructions = selected?.instructions.orEmpty()
-                        if (examples.isNotEmpty() || instructions.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = stringResource(
-                                    if (examples.isNotEmpty()) R.string.playlist_import_supported_formats
-                                    else R.string.playlist_import_instructions,
-                                ),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            examples.take(3).forEach { (label, value) ->
-                                Text(
-                                    text = "$label：$value",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                )
-                            }
-                            instructions.take(3).forEach { note ->
-                                Text(
-                                    text = note,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     }
+                    Spacer(Modifier.height(20.dp))
+
+                    if (importTab == 0) {
+                        Text(
+                            text = "平台",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            platformOptions.forEach { option ->
+                                val isSelected = option.key == selected?.key
+                                val borderColor = if (isSelected) importGreen else Color(0xFFD8DCE2)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+                                        .background(
+                                            if (isSelected) Color(0xFFF0FBF5)
+                                            else MaterialTheme.colorScheme.surface,
+                                        )
+                                        .clickable {
+                                            selectedPlatformKey = option.key
+                                            platformInput = ""
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = option.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                                        color = if (isSelected) importGreen
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(112.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFF7F8FA))
+                                .border(1.dp, Color(0xFFE6E8EC), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            if (platformInput.isEmpty()) {
+                                Text(
+                                    text = "粘贴歌单链接，系统会自动识别平台",
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = platformInput,
+                                onValueChange = { platformInput = it },
+                                modifier = Modifier.fillMaxSize(),
+                                textStyle = TextStyle(
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                maxLines = 5,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = when (currentBackupKind) {
+                                ExternalBackupKind.LIGHT -> "从轻澜备份文件中仅恢复歌单，不影响收藏、设置与音源"
+                                ExternalBackupKind.LX -> "从 LX 备份（.lxmc）中仅恢复歌单，不影响收藏、设置与音源"
+                                ExternalBackupKind.MUSICFREE -> "从 MusicFree 备份（JSON）中仅恢复歌单，不影响收藏、设置与音源"
+                            },
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        if (backupPlaylists.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(112.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFF7F8FA))
+                                    .border(1.dp, Color(0xFFE6E8EC), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = backupHint,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = backupFileName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (selectedBackupIndices.size == backupPlaylists.size) "取消全选" else "全选",
+                                    fontSize = 13.sp,
+                                    color = Brand,
+                                    modifier = Modifier.clickable {
+                                        selectedBackupIndices = if (selectedBackupIndices.size == backupPlaylists.size) {
+                                            emptySet()
+                                        } else {
+                                            backupPlaylists.indices.toSet()
+                                        }
+                                    },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "重选",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.clickable { clearBackupSelection() },
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFF7F8FA)),
+                            ) {
+                                items(backupPlaylists, key = { it.index }) { item ->
+                                    val checked = item.index in selectedBackupIndices
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                selectedBackupIndices = if (checked) {
+                                                    selectedBackupIndices - item.index
+                                                } else {
+                                                    selectedBackupIndices + item.index
+                                                }
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = { next ->
+                                                selectedBackupIndices = if (next) {
+                                                    selectedBackupIndices + item.index
+                                                } else {
+                                                    selectedBackupIndices - item.index
+                                                }
+                                            },
+                                        )
+                                        Text(
+                                            text = item.name,
+                                            fontSize = 14.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "${item.songCount} 首",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val canPickBackup = importTab > 0 && !backupRestoring && backupPlaylists.isEmpty()
+                        val canImport = if (importTab == 0) {
+                            !platformImporting && selected != null && platformOptions.isNotEmpty()
+                        } else {
+                            !backupRestoring && backupPlaylists.isNotEmpty() && selectedBackupIndices.isNotEmpty()
+                        }
+                        val primaryText = if (importTab == 0) {
+                            if (platformImporting) stringResource(R.string.playlist_importing)
+                            else stringResource(R.string.playlist_import_start)
+                        } else {
+                            if (backupRestoring) "恢复中…"
+                            else if (canPickBackup) when (currentBackupKind) {
+                                ExternalBackupKind.LIGHT -> "选择轻澜备份"
+                                ExternalBackupKind.LX -> "选择 LX 备份"
+                                ExternalBackupKind.MUSICFREE -> "选择 MF 备份"
+                            }
+                            else "导入选中项"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (canImport || canPickBackup) buttonGreen else buttonGreenDisabled)
+                                .clickable(
+                                    enabled = canImport || canPickBackup,
+                                ) {
+                                    if (importTab == 0) selected?.let { runPlatformImport(it) }
+                                    else if (canPickBackup) pickBackup()
+                                    else runBackupPlaylistRestore()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = primaryText,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, Color(0xFFD8DCE2), RoundedCornerShape(12.dp))
+                                .clickable { showImportTutorial = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "导入教程",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showImportTutorial) {
+        AlertDialog(
+            onDismissRequest = { showImportTutorial = false },
+            title = { Text("导入教程", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (importTab > 0) {
+                        val fileDesc = when (importTab) {
+                            1 -> "在「设置 → 备份与恢复」中生成的 .json 备份文件，即为轻澜备份"
+                            2 -> "LX 音乐导出的 .lxmc 备份文件（Base64 + gzip JSON）"
+                            else -> "MusicFree 导出的 v1 / v2 JSON 备份文件"
+                        }
+                        Text("1. $fileDesc。", fontSize = 13.sp)
+                        Text("2. 点击「选择备份」并选中文件，勾选需要恢复的歌单。", fontSize = 13.sp)
+                        Text("3. 点击「导入选中项」，仅恢复所选歌单及其歌曲，不影响收藏、设置与音源；同名同归属歌单会合并。", fontSize = 13.sp)
+                    } else {
+                        Text("1. 在网易云音乐、酷我音乐、QQ音乐、酷狗音乐、汽水音乐或哔哩哔哩中复制歌单分享文案或链接。", fontSize = 13.sp)
+                        Text("2. 直接粘贴到输入框，无需删除中文说明文字，系统会自动识别平台并展开短链。", fontSize = 13.sp)
+                        Text("3. 也可手动选择平台后粘贴歌单链接或纯数字 ID；歌单需为公开状态。", fontSize = 13.sp)
+                        Text("4. 各平台接口有数量限制，单次导入建议不超过 100 首歌曲。", fontSize = 13.sp)
+                    }
                 }
             },
             confirmButton = {
-                CapsuleTextButton(
-                    onClick = { selected?.let { runPlatformImport(it) } },
-                    enabled = !platformImporting && selected != null && platformOptions.isNotEmpty(),
-                ) {
-                    Text(
-                        text = if (platformImporting) stringResource(R.string.playlist_importing)
-                        else stringResource(R.string.playlist_import_start),
-                        color = Brand,
-                    )
-                }
-            },
-            dismissButton = {
-                CapsuleTextButton(onClick = { showPlatformImport = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+                TextButton(onClick = { showImportTutorial = false }) { Text("知道了") }
             },
         )
     }

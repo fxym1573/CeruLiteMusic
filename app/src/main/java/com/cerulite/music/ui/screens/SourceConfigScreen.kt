@@ -1,5 +1,6 @@
 package com.cerulite.music.ui.screens
 
+import com.cerulite.music.data.plugin.v3.V3SandboxManager
 import com.cerulite.music.util.AppToast
 
 import com.cerulite.music.ui.components.DirectoryPickerChooser
@@ -146,14 +147,10 @@ fun SourceConfigScreen(
     var pendingUpdates by remember { mutableStateOf(SourceUpdateSettings.getPending(context)) }
     var lastCheckTime by remember { mutableLongStateOf(SourceUpdateSettings.lastCheckTime(context)) }
     val scope = rememberCoroutineScope()
-    // 进入音源管理页时按「自动检查间隔」检查网络音源更新；发现更新后先询问用户。
+    // 自动检查已移到应用级（CeruLiteApp）启动时执行并弹窗；这里只同步待确认更新，避免页面级协程被销毁时取消检查。
     LaunchedEffect(Unit) {
-        if (SourceUpdateSettings.shouldAutoCheck(context)) {
-            val result = SourceUpdateSettings.checkUpdates(context)
-            lastCheckTime = SourceUpdateSettings.lastCheckTime(context)
-            pendingUpdates = SourceUpdateSettings.getPending(context)
-            if (result.pendingCount > 0) showSettingsDialog = true
-        }
+        lastCheckTime = SourceUpdateSettings.lastCheckTime(context)
+        pendingUpdates = SourceUpdateSettings.getPending(context)
     }
     val pluginVersion by JsPluginRepository.updated.observeAsState(0)
     // 本地可变列表用于拖拽排序；仓库顺序变化时重新装载。
@@ -214,7 +211,7 @@ fun SourceConfigScreen(
     }
 
     fun startNetworkImport(url: String, sourceType: PluginSourceType) {
-        // 命中 music.json 时优先复用已保存的令牌；仅令牌缺失或失效才弹出输入框。
+        // 命中中文私有口令时优先复用已保存的令牌；仅令牌缺失或失效才弹出输入框。
         doNetworkImport(url, sourceType)
     }
 
@@ -250,8 +247,13 @@ fun SourceConfigScreen(
                 }
                 if (!wasEnabled) JsPluginRepository.setEnabled(context, plugin.id, false)
                 JsPluginRepository.reorder(context, beforeOrder)
-                // 配置重新加载后，旧的线路检测结果失效，恢复为未检测灰点
                 val refreshed = JsPluginRepository.all(context).firstOrNull { it.id == plugin.id }
+                // 覆盖写入磁盘后旧沙箱仍运行旧代码，需销毁并按新代码重新激活
+                if (refreshed?.isV3 == true) {
+                    V3SandboxManager.destroy(refreshed.id)
+                    if (refreshed.enabled) JsPluginRepository.activateV3(context, refreshed)
+                }
+                // 配置重新加载后，旧的线路检测结果失效，恢复为未检测灰点
                 refreshed?.sources?.forEach { providerId ->
                     SourceProviderStore.setProbeStatus(context, plugin.id, providerId, SourceProviderStore.PROBE_NONE)
                     SourceProviderStore.setProbeDetail(context, plugin.id, providerId, "")
@@ -1107,6 +1109,11 @@ private fun SourceSettingsDialog(
             busyPluginId = item.pluginId
             try {
                 SourceUpdateSettings.applyUpdate(context, item)
+                val updated = JsPluginRepository.all(context).firstOrNull { it.id == item.pluginId }
+                if (updated?.isV3 == true) {
+                    V3SandboxManager.destroy(updated.id)
+                    if (updated.enabled) JsPluginRepository.activateV3(context, updated)
+                }
                 refreshFromStore()
                 AppToast.show(context, context.getString(R.string.source_update_success, item.name), AppToast.SHORT)
             } catch (e: Exception) {

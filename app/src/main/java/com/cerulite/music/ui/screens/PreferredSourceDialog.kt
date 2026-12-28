@@ -42,7 +42,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.cerulite.music.data.JsPlugin
 import com.cerulite.music.data.JsPluginRepository
-import com.cerulite.music.data.PluginSourceType
 import com.cerulite.music.data.PreferredSourceStore
 import com.cerulite.music.ui.theme.ImportBlue
 import com.cerulite.music.ui.theme.ImportBlueSelectedBg
@@ -284,7 +283,7 @@ private fun PlatformSourceDialog(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    SourceTypeTag(plugin)
+                                    SourceTypeTag()
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
@@ -316,25 +315,14 @@ private fun PlatformSourceDialog(
 }
 
 @Composable
-private fun SourceTypeTag(plugin: JsPlugin) {
-    val label = when (plugin.sourceType) {
-        PluginSourceType.LINGLAN -> "聆澜"
-        PluginSourceType.LX -> "LX"
-        PluginSourceType.MUSICFREE -> "MusicFree"
-        PluginSourceType.AUTO -> when {
-            plugin.name.contains("青听") -> "青听"
-            plugin.name.contains("聆澜") || plugin.name.contains("澜音") -> "聆澜"
-            plugin.origin.contains("MusicFree", ignoreCase = true) -> "MusicFree"
-            else -> "音源"
-        }
-    }
+private fun SourceTypeTag() {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .background(ImportBlue.copy(alpha = 0.12f))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
-        Text(text = label, fontSize = 11.sp, color = ImportBlue, fontWeight = FontWeight.Medium)
+        Text(text = "音源", fontSize = 11.sp, color = ImportBlue, fontWeight = FontWeight.Medium)
     }
 }
 

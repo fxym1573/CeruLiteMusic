@@ -1,6 +1,9 @@
 package com.cerulite.music.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,8 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
@@ -26,14 +27,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cerulite.music.data.PlayerSettings
+import com.cerulite.music.ui.theme.BorderMuted
 import com.cerulite.music.ui.theme.Brand
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -140,17 +147,50 @@ private fun LyricSlider(
     onChange: (Float) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val callback = rememberUpdatedState(onChange)
+    val ratio = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+    val trackColor = BorderMuted
+    val activeColor = Brand.copy(alpha = 0.35f)
+    val thumbColor = Brand
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 15.sp, color = colors.onSurface, modifier = Modifier.weight(1f))
             Text(label(value), fontSize = 13.sp, color = Brand, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(2.dp))
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = Brand, activeTrackColor = Brand),
-        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                callback.value(range.start + fraction * (range.endInclusive - range.start))
+                                change.consume()
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                },
+        ) {
+            val h = size.height
+            val trackH = 6.dp.toPx()
+            val y = (h - trackH) / 2f
+            val thumbR = 11.dp.toPx()
+            val thumbX = (ratio * (size.width - thumbR * 2f) + thumbR).coerceIn(thumbR, size.width - thumbR)
+            val radius = CornerRadius(3.dp.toPx())
+            drawRoundRect(color = trackColor, topLeft = Offset(0f, y), size = Size(size.width, trackH), cornerRadius = radius)
+            drawRoundRect(
+                color = activeColor,
+                topLeft = Offset(0f, y),
+                size = Size(thumbX, trackH),
+                cornerRadius = radius,
+            )
+            drawCircle(color = thumbColor, radius = thumbR, center = Offset(thumbX, h / 2f))
+        }
     }
 }

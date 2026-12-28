@@ -10,13 +10,14 @@ import javax.net.ssl.HttpsURLConnection
 
 /**
  * 私有模板源：公共 APK 只内置私有仓库路径，不含任何凭据。
- * 用户导入特定 music.json 时输入自己的 GitHub PAT，成功后记住令牌；
+ * 用户在网络导入框输入中文私有口令「私有」或「私有模板」时输入自己的 GitHub PAT，成功后记住令牌；
  * 仅在令牌缺失或失效（GitHub 返回 401/403/404）时抛 [AuthRequiredException] 请求重新输入。
  */
 object PrivateTemplateSource {
-    private const val TRIGGER_URL = "https://13413.kstore.vip/QingMusic/music.json"
+    private const val TRIGGER_PHRASE = "私有"
+    private const val TRIGGER_PHRASE_ALT = "私有模板"
+    const val TEMPLATE_ORIGIN = "私有模板"
     private const val TEMPLATE_API = "https://api.github.com/repos/fxym1573/Library/contents/Music/music-v3-plugin.js"
-    private const val RELEASES_API = "https://api.github.com/repos/kejichangqing/QingMusic/releases/latest"
     private const val PREFS_NAME = "private_template_token"
     private const val KEY_PAT = "pat"
 
@@ -80,55 +81,22 @@ object PrivateTemplateSource {
         return null
     }
 
-    fun isTriggerUrl(url: String): Boolean {
-        val normalized = url.trim().trimEnd('/').replaceFirst("http://", "https://")
-        return normalized.equals(TRIGGER_URL, ignoreCase = true)
+    /** 判断网络导入输入是否为中文私有口令。 */
+    fun isTriggerInput(input: String): Boolean {
+        val normalized = input.trim()
+        return normalized == TRIGGER_PHRASE || normalized == TRIGGER_PHRASE_ALT
     }
 
-    /** 将模板中的 APP_VERSION 与 manifest.version 同时替换为官方最新版本。 */
-    fun applyAppVersion(template: String, version: String): String {
-        var out = replaceQuotedValue(template, Regex("""var\s+APP_VERSION\s*=\s*"[^"]*""""), version)
-        val marker = "exports.manifest = {"
-        val index = out.indexOf(marker)
-        if (index >= 0) {
-            val match = Regex("""version\s*:\s*"[^"]*"""").find(out, index + marker.length)
-            if (match != null) out = replaceQuotedValue(out, match, version)
-        }
-        return out
-    }
-
-    /** 替换匹配片段中第一对引号之间的内容。 */
-    private fun replaceQuotedValue(text: String, match: MatchResult, value: String): String {
-        val start = match.range.first + match.value.indexOf('"') + 1
-        val end = match.range.first + match.value.lastIndexOf('"')
-        return text.substring(0, start) + value + text.substring(end)
-    }
-
-    private fun replaceQuotedValue(text: String, regex: Regex, value: String): String =
-        regex.find(text)?.let { replaceQuotedValue(text, it, value) } ?: text
-
-    /** 从公开的 QingMusic Releases 获取最新 APP_VERSION；失败返回 null。 */
-    fun fetchLatestAppVersion(pat: String? = getSessionPat()): String? = try {
-        val json = requestJson(RELEASES_API, pat)
-        json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
-            .takeIf { it.isNotBlank() && it.first().isDigit() }
-    } catch (_: Exception) {
-        // Releases 接口是公开的，即使令牌失效也允许回退到模板自带版本
-        try {
-            val json = requestJson(RELEASES_API)
-            json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
-                .takeIf { it.isNotBlank() && it.first().isDigit() }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    /** 判断已导入插件的 origin 是否来自私有模板。 */
+    fun isTemplateOrigin(origin: String): Boolean = origin.trim() == TEMPLATE_ORIGIN
 
     /**
-     * 生成插件代码。非触发 URL 返回 null，由调用方走原导入流程。
-     * 触发 URL 但令牌缺失或无效时抛 [AuthRequiredException]，并清除已保存的旧令牌。
+     * 读取私有模板代码（APP_VERSION 与 manifest.version 均取自模板内置值）。
+     * 非私有口令返回 null，由调用方走原导入流程。
+     * 命中口令但令牌缺失或无效时抛 [AuthRequiredException]，并清除已保存的旧令牌。
      */
-    fun resolveTemplate(url: String, pat: String? = getSessionPat()): String? {
-        if (!isTriggerUrl(url)) return null
+    fun resolveTemplate(input: String, pat: String? = getSessionPat()): String? {
+        if (!isTriggerInput(input)) return null
         val token = pat?.trim().takeUnless { it.isNullOrBlank() }
             ?: throw AuthRequiredException("需要输入 GitHub 私有仓库访问令牌")
         val json = try {
@@ -139,12 +107,7 @@ object PrivateTemplateSource {
         }
         val encoded = json.optString("content").replace("\r", "").replace("\n", "")
         if (encoded.isBlank()) throw IllegalStateException("私有模板内容为空")
-        val template = String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
-        val defaultVersion = Regex("""var\s+APP_VERSION\s*=\s*"([^"]*)"""")
-            .find(template)?.groupValues?.get(1)
-        val version = fetchLatestAppVersion(token) ?: defaultVersion
-        if (version.isNullOrBlank()) throw IllegalStateException("无法确定 APP_VERSION")
-        return applyAppVersion(template, version)
+        return String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
     }
 
     private fun requestJson(url: String, pat: String? = null, treat404AsAuth: Boolean = false): JSONObject {

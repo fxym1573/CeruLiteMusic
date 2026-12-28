@@ -13,9 +13,14 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
@@ -38,16 +44,21 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import com.cerulite.music.ui.components.CapsuleTextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -64,6 +75,8 @@ import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import com.cerulite.music.R
+import com.cerulite.music.data.AppStyle
+import com.cerulite.music.data.AppStyleStore
 import com.cerulite.music.data.DownloadSettings
 import com.cerulite.music.data.PlayerSettings
 import com.cerulite.music.player.DesktopLyricsService
@@ -182,7 +195,8 @@ fun MoreSettingsScreen(
         lyricColor = Color(PlayerSettings.desktopLyricColor(context))
     }
 
-    var themeMode by remember { mutableIntStateOf(0) }
+    var themeMode by remember { mutableIntStateOf(AppStyleStore.getThemeMode(context)) }
+    val currentStyle by AppStyleStore.state(context).collectAsState()
 
     var fadeEnabled by remember { mutableStateOf(PlayerSettings.isFadeEnabled(context)) }
     var fadeDuration by remember { mutableFloatStateOf(PlayerSettings.fadeDurationMs(context).toFloat()) }
@@ -220,14 +234,16 @@ fun MoreSettingsScreen(
         SettingGroupInfo("搜索设置", 2, Icons.Filled.Search, Color(0xFFF1ECFB), Color(0xFF8B5CF6)),
         SettingGroupInfo("桌面歌词", 9, Icons.Filled.Lyrics, Color(0xFFFFF2E6), Color(0xFFE8951A)),
         SettingGroupInfo("后台播放保护", 3, Icons.Filled.Shield, Color(0xFFFDECEC), Color(0xFFE5484D)),
-        SettingGroupInfo("主题与外观", 1, Icons.Filled.Palette, Color(0xFFE6F7F7), Color(0xFF0EA5A4)),
+        SettingGroupInfo("主题与外观", 2, Icons.Filled.Palette, Color(0xFFE6F7F7), Color(0xFF0EA5A4)),
         SettingGroupInfo("调试日志", 3, Icons.Filled.BugReport, Color(0xFFEFF1F3), Color(0xFF64748B)),
     )
 
+    // target = -1 表示直达「音效」界面，其余为分组索引
     val quickChips = listOf(
         "全部" to null,
         "下载" to 0,
         "播放" to 1,
+        "音效" to -1,
         "歌词" to 3,
         "后台" to 4,
         "外观" to 5,
@@ -242,7 +258,6 @@ fun MoreSettingsScreen(
         SettingSearchEntry(0, "下载设置", "另外下载歌曲封面文件", "同时保存同名 .jpg 封面文件", if (extraCover) "开" else "关"),
         SettingSearchEntry(0, "下载设置", "下载同名是否覆盖", "关闭后同名文件自动追加序号", if (overwriteSameName) "开" else "关"),
         SettingSearchEntry(0, "下载设置", "下载文件命名格式", "歌名-歌手 或 歌手-歌名", listOf("歌名-歌手", "歌手-歌名").getOrNull(renameMode).orEmpty()),
-        SettingSearchEntry(1, "播放与缓存", "均衡器与音效", "10 段均衡器、低音、平衡与响度均衡", "设置"),
         SettingSearchEntry(1, "播放与缓存", "其他应用播放声音时自动暂停", "修改后需要重启软件生效", if (autoPauseOnOtherAudio) "开" else "关"),
         SettingSearchEntry(1, "播放与缓存", "启用音频卸载", "省电，但部分设备播放无声", if (audioOffload) "开" else "关"),
         SettingSearchEntry(1, "播放与缓存", "显示蓝牙歌词", "推送歌词到蓝牙设备显示（测试版）", if (bluetoothLyric) "开" else "关"),
@@ -263,6 +278,7 @@ fun MoreSettingsScreen(
         SettingSearchEntry(1, "播放与缓存", "边听边缓存大小", "缓存上限", formatCacheSize(cacheLimitBytes)),
         SettingSearchEntry(1, "播放与缓存", "软件缓存", "临时文件与解析缓存", formatCacheSize(softwareCacheBytes)),
         SettingSearchEntry(1, "播放与缓存", "本地音乐库封面缓存", "专辑封面缩略图", formatCacheSize(coverCacheBytes)),
+        SettingSearchEntry(-1, "音效", "音效", "10 段均衡器、内置多种音效与高级音效", "设置"),
         SettingSearchEntry(2, "搜索设置", "哔哩哔哩搜索显示多P结果", "每个分P作为独立歌曲显示", if (bilibiliMultiP) "开" else "关"),
         SettingSearchEntry(2, "搜索设置", "各线路最多加载页数", "统一搜索分页上限", "$searchMaxPages 页"),
         SettingSearchEntry(3, "桌面歌词", "启用桌面歌词", "在其它应用或桌面显示歌词", if (desktopLyric) "开" else "关"),
@@ -277,7 +293,8 @@ fun MoreSettingsScreen(
         SettingSearchEntry(4, "后台播放保护", "通知权限", "显示后台播放通知与控制", if (notificationPermission) "已开启" else "未开启"),
         SettingSearchEntry(4, "后台播放保护", "忽略电池优化", "降低后台播放被限制概率", if (ignoreBattery) "已开启" else "未开启"),
         SettingSearchEntry(4, "后台播放保护", "自启动管理", "提高后台播放稳定性", "去设置"),
-        SettingSearchEntry(5, "主题与外观", "主题模式", "自动、浅色或深色", listOf("自动", "浅色", "深色").getOrNull(themeMode).orEmpty()),
+        SettingSearchEntry(5, "主题与外观", "主题模式", "自动、浅色或深色（对默认风格生效）", listOf("自动", "浅色", "深色").getOrNull(themeMode).orEmpty()),
+        SettingSearchEntry(5, "主题与外观", "界面风格", "默认、活力渐变风或玻璃拟态风", currentStyle.title),
         SettingSearchEntry(6, "调试日志", "日志记录", "关闭、信息、错误或调试", AppLogger.levelLabel(logLevel)),
         SettingSearchEntry(6, "调试日志", "日志文件", "查看应用日志", "查看"),
         SettingSearchEntry(6, "调试日志", "清空日志", "清理应用日志", "清理"),
@@ -319,10 +336,6 @@ fun MoreSettingsScreen(
                 }
                 1 -> {
                     SectionLabel("播放行为")
-                    ClickableSetting("均衡器与音效", "10 段均衡器、低音增强、声道平衡与响度均衡", "设置") {
-                        showAudioDsp = true
-                        onAudioDspVisibilityChange(true)
-                    }
                     PlaybackSwitchSetting("其他应用播放声音时，自动暂停播放", "修改后需要重启软件生效；若被其他应用打断后无法继续播放，可关闭此项", autoPauseOnOtherAudio) {
                         autoPauseOnOtherAudio = it; PlayerSettings.setAutoPauseOnOtherAudio(context, it)
                     }
@@ -443,13 +456,21 @@ fun MoreSettingsScreen(
                 5 -> {
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
                         Text("主题模式", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(4.dp))
+                        Text("控制「默认」风格的明暗，自动模式跟随系统", fontSize = 12.sp, color = InkMuted)
+                        Spacer(Modifier.height(14.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             listOf("自动", "浅色", "深色").forEachIndexed { index, label ->
-                                Row(modifier = Modifier.clickable { themeMode = index }, verticalAlignment = Alignment.CenterVertically) {
+                                Row(modifier = Modifier.clickable {
+                                    themeMode = index
+                                    AppStyleStore.setThemeMode(context, index)
+                                }, verticalAlignment = Alignment.CenterVertically) {
                                     RadioButton(
                                         selected = themeMode == index,
-                                        onClick = { themeMode = index },
+                                        onClick = {
+                                            themeMode = index
+                                            AppStyleStore.setThemeMode(context, index)
+                                        },
                                         colors = RadioButtonDefaults.colors(selectedColor = Brand),
                                         modifier = Modifier.size(22.dp),
                                     )
@@ -457,6 +478,40 @@ fun MoreSettingsScreen(
                                     Text(label, fontSize = 15.sp, color = Ink)
                                 }
                             }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        HorizontalDivider(color = BorderSoft)
+                        Spacer(Modifier.height(18.dp))
+                        Text("界面风格", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        Spacer(Modifier.height(4.dp))
+                        Text("选择整个 App 使用的视觉风格，切换后立即生效", fontSize = 12.sp, color = InkMuted)
+                        Spacer(Modifier.height(12.dp))
+                        AppStyle.entries.forEach { style ->
+                            val selected = currentStyle == style
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) SurfaceMuted else Color.Transparent)
+                                    .border(1.dp, if (selected) Brand else BorderSoft, RoundedCornerShape(12.dp))
+                                    .clickable { AppStyleStore.set(context, style) }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(style.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                                    Text(style.subtitle, fontSize = 12.sp, color = InkMuted)
+                                }
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Brand,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
@@ -610,7 +665,12 @@ fun MoreSettingsScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = colors.surface),
                                 modifier = Modifier.fillMaxWidth().clickable {
-                                    selectedGroup = e.group
+                                    if (e.group == -1) {
+                                        showAudioDsp = true
+                                        onAudioDspVisibilityChange(true)
+                                    } else {
+                                        selectedGroup = e.group
+                                    }
                                     closeSearch()
                                 },
                             ) {
@@ -672,30 +732,52 @@ fun MoreSettingsScreen(
                         }
                         item { Text("快速跳转", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = InkMuted) }
                         item {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 quickChips.forEach { (label, target) ->
-                                    val active = selectedGroup == target
+                                    val active = target != -1 && selectedGroup == target
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .height(36.dp)
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(if (active) Brand else colors.surface)
-                                            .clickable { selectedGroup = target }
-                                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                                            .clickable {
+                                                if (target == -1) {
+                                                    showAudioDsp = true
+                                                    onAudioDspVisibilityChange(true)
+                                                } else {
+                                                    selectedGroup = target
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(label, fontSize = 12.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = if (active) Color.White else Ink)
                                     }
                                 }
+                                Spacer(Modifier.width(4.dp))
                             }
                         }
-                        item { Text("全部分组  ·  ${groups.size}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = InkMuted) }
-                        items(groups.size) { i ->
-                            val g = groups[i]
+                        item { Text("全部分组  ·  ${groups.size + 1}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = InkMuted) }
+                        items(groups.size + 1) { i ->
+                            val isSound = i == 2
+                            val gi = if (i > 2) i - 1 else i
+                            val g = groups[gi]
                             Card(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = colors.surface),
-                                modifier = Modifier.fillMaxWidth().clickable { selectedGroup = i },
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (isSound) {
+                                        showAudioDsp = true
+                                        onAudioDspVisibilityChange(true)
+                                    } else {
+                                        selectedGroup = gi
+                                    }
+                                },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -703,14 +785,24 @@ fun MoreSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Box(
-                                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(g.tint),
+                                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                                            .background(if (isSound) Color(0xFFE6F7F7) else g.tint),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(g.icon, contentDescription = null, tint = g.iconTint, modifier = Modifier.size(20.dp))
+                                        Icon(
+                                            if (isSound) Icons.Filled.GraphicEq else g.icon,
+                                            contentDescription = null,
+                                            tint = if (isSound) Color(0xFF0EA5A4) else g.iconTint,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
                                     Column(Modifier.weight(1f)) {
-                                        Text(g.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                                        Text("${g.count} 项设置", fontSize = 12.sp, color = InkMuted)
+                                        Text(if (isSound) "音效" else g.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                                        Text(
+                                            if (isSound) "均衡器、内置多种音效" else "${g.count} 项设置",
+                                            fontSize = 12.sp,
+                                            color = InkMuted,
+                                        )
                                     }
                                     Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = InkMuted, modifier = Modifier.size(16.dp))
                                 }
@@ -1069,13 +1161,51 @@ private fun RadioRow(title: String, options: List<String>, selected: Int, onSele
 
 @Composable
 private fun SliderSetting(title: String, value: Float, range: ClosedFloatingPointRange<Float>, label: (Float) -> String, onChange: (Float) -> Unit) {
+    val callback = rememberUpdatedState(onChange)
+    val ratio = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+    val trackColor = BorderMuted
+    val activeColor = Brand.copy(alpha = 0.35f)
+    val thumbColor = Brand
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
             Text(label(value), fontSize = 13.sp, color = Brand)
         }
         Spacer(Modifier.height(6.dp))
-        Slider(value = value, onValueChange = onChange, valueRange = range, colors = SliderDefaults.colors(thumbColor = Brand, activeTrackColor = Brand))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                callback.value(range.start + fraction * (range.endInclusive - range.start))
+                                change.consume()
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                },
+        ) {
+            val h = size.height
+            val trackH = 6.dp.toPx()
+            val y = (h - trackH) / 2f
+            val thumbR = 11.dp.toPx()
+            val thumbX = (ratio * (size.width - thumbR * 2f) + thumbR).coerceIn(thumbR, size.width - thumbR)
+            val radius = CornerRadius(3.dp.toPx())
+            drawRoundRect(color = trackColor, topLeft = Offset(0f, y), size = Size(size.width, trackH), cornerRadius = radius)
+            drawRoundRect(
+                color = activeColor,
+                topLeft = Offset(0f, y),
+                size = Size(thumbX, trackH),
+                cornerRadius = radius,
+            )
+            drawCircle(color = thumbColor, radius = thumbR, center = Offset(thumbX, h / 2f))
+        }
     }
 }
 

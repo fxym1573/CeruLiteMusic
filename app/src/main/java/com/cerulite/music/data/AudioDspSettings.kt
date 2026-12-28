@@ -28,7 +28,7 @@ object AudioDspSettings {
 
     data class Preset(val name: String, val gains: FloatArray)
 
-    /** OPPO spatial_enhancer 节点参数（逗号分隔字符串持久化）。 */
+    /** 空间增强节点参数（逗号分隔字符串持久化）。 */
     class SpatialParams(
         var lowCutHz: Float = 100f,
         var highCutHz: Float = 1000f,
@@ -59,7 +59,7 @@ object AudioDspSettings {
         }
     }
 
-    /** OPPO compressor 节点参数（逗号分隔字符串持久化）。 */
+    /** 压缩器节点参数（逗号分隔字符串持久化）。 */
     class CompressorParams(
         var thresholdDb: Float = -7.3f,
         var ratio: Float = 2.8f,
@@ -136,17 +136,17 @@ object AudioDspSettings {
         val loudness: Boolean = false,
         /** 真实音效图标资源；0 时回退到 emoji。 */
         val iconRes: Int = 0,
-        /** OPPO 混响 IR 名称（assets/reverb/oppo_ir.bin 中的 8 种 IR），空表示无混响。 */
+        /** 混响 IR 名称（assets/reverb/oppo_ir.bin 中的 8 种 IR），空表示无混响。 */
         val reverbIr: String = "",
-        /** OPPO Graph 混响节点 main_gain（0~300，与 wet_gain 归一化后作为干声权重）。 */
+        /** 混响节点 main_gain（0~300，与 wet_gain 归一化后作为干声权重）。 */
         val reverbMainGain: Int = 0,
-        /** OPPO Graph 混响节点 wet_gain（0~300，与 main_gain 归一化后作为湿声权重）。 */
+        /** 混响节点 wet_gain（0~300，与 main_gain 归一化后作为湿声权重）。 */
         val reverbWetGain: Int = 0,
-        /** OPPO panner 节点等功率声像（-1 左 ~ +1 右），0 表示无偏移。 */
+        /** 等功率声像（-1 左 ~ +1 右），0 表示无偏移。 */
         val effectPan: Float = 0f,
-        /** OPPO spatial_enhancer 节点参数编码；空表示无空间增强。 */
+        /** 空间增强节点参数编码；空表示无空间增强。 */
         val spatial: String = "",
-        /** OPPO compressor 节点参数编码；空表示无压缩。 */
+        /** 压缩器节点参数编码；空表示无压缩。 */
         val compressor: String = "",
     )
 

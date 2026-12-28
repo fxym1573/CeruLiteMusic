@@ -147,7 +147,7 @@ object V3DescriptorProjector {
                 examples = objects(json.optJSONArray("examples")).map { example ->
                     V3ExampleDescriptor(
                         label = example.optString("label", "").orEmpty(),
-                        value = example.optString("value", "").orEmpty(),
+                        value = optExampleValue(example),
                     )
                 },
             )
@@ -256,6 +256,24 @@ object V3DescriptorProjector {
     private fun objects(array: JSONArray?): List<JSONObject> {
         if (array == null) return emptyList()
         return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+
+    private fun optExampleValue(example: JSONObject): String {
+        for (key in listOf("value", "url", "example", "content", "text", "input", "link", "sample")) {
+            val value = example.optString(key, "").orEmpty()
+            if (value.isNotBlank()) return value
+        }
+        // 兼容插件用非标准字段名存放示例值：取除 label 之外的第一个标量字段。
+        val iterator = example.keys()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            if (key.equals("label", ignoreCase = true)) continue
+            val value = example.opt(key) ?: continue
+            if (value is JSONObject || value is JSONArray || value == JSONObject.NULL) continue
+            val text = value.toString().trim()
+            if (text.isNotBlank()) return text
+        }
+        return ""
     }
 
     private fun firstVersionNumber(value: String): Int? =
