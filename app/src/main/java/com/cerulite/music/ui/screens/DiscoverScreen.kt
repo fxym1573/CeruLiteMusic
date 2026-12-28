@@ -288,8 +288,8 @@ private fun DiscoverTopSection(
         Feature(Icons.Filled.Download, R.string.home_download, featureColors[0]),
         Feature(Icons.Filled.EmojiEvents, R.string.home_rank, featureColors[1]),
         Feature(Icons.Filled.LibraryMusic, R.string.home_playlist_square, featureColors[2]),
-        Feature(Icons.Filled.Groups, R.string.home_lab, featureColors[3]),
         Feature(Icons.Filled.Movie, R.string.home_mv, featureColors[4]),
+        Feature(Icons.Filled.Groups, R.string.home_lab, featureColors[3]),
     )
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
