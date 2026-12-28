@@ -100,7 +100,8 @@ class V3MvProvider(override val pluginId: String) : MvDataProvider {
     private fun parseItems(array: JSONArray, defaultChannel: String): List<MvItem> =
         (0 until array.length()).mapNotNull { index ->
             val obj = array.optJSONObject(index) ?: return@mapNotNull null
-            val id = optStringAny(obj, "id", "mvid", "vid") ?: return@mapNotNull null
+            // 优先通用 id；缺失时优先 vid 而非数字 mvid（QQ 热门常同时返回两者）。
+            val id = optStringAny(obj, "id", "vid", "mvid") ?: return@mapNotNull null
             val title = optStringAny(obj, "title", "name", "subtitle") ?: return@mapNotNull null
             MvItem(
                 id = id,
