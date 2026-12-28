@@ -214,18 +214,28 @@ object MvRepository {
         }
     }
 
-    /** 读取某个 MV 的可用画质与大小；QQ 线路直接拿到各画质直链。 */
+    /** 读取某个 MV 的可用画质与大小；QQ 线路直链与大小分别来自两个接口，需合并。 */
     suspend fun fetchQualities(source: MvSource, id: String): List<MvQualityInfo> = withContext(Dispatchers.IO) {
-        val url = if (source == MvSource.TX) {
-            "${source.endpoint}?id=${URLEncoder.encode(id, "UTF-8")}"
-        } else {
-            "${source.endpoint}?id=${URLEncoder.encode(id, "UTF-8")}&action=info"
-        }
-        val root = parseJsonLenient(fetchText(url)) as? JSONObject ?: return@withContext emptyList()
+        val encodedId = URLEncoder.encode(id, "UTF-8")
+        val root = parseJsonLenient(
+            fetchText("${source.endpoint}?id=$encodedId${if (source == MvSource.TX) "" else "&action=info"}")
+        ) as? JSONObject ?: return@withContext emptyList()
+        // QQ 线路 ?id= 返回各画质直链，?id=&action=info 返回各画质文件大小。
+        val sizeRoot = if (source == MvSource.TX) {
+            runCatching {
+                parseJsonLenient(fetchText("${source.endpoint}?id=$encodedId&action=info")) as? JSONObject
+            }.getOrNull()
+        } else null
         val parsed = QUALITY_ORDER.mapNotNull { name ->
             if (source == MvSource.TX) {
                 val direct = normalizeVideoUrl(optStringAny(root, name))
-                if (direct != null) MvQualityInfo(name, directUrl = direct) else null
+                if (direct != null) {
+                    MvQualityInfo(
+                        name = name,
+                        sizeText = sizeRoot?.optJSONObject(name)?.let { optStringAny(it, "size") },
+                        directUrl = direct,
+                    )
+                } else null
             } else {
                 val info = root.optJSONObject(name) ?: return@mapNotNull null
                 MvQualityInfo(
@@ -269,9 +279,11 @@ object MvRepository {
         null
     }
 
+    /** 默认按「标清 → 高清 → 超清 → 蓝光」（低到高）尝试，避免一进入就拉高码率。 */
     private fun indexOfQuality(preferred: String?, name: String): Int {
-        val index = QUALITY_ORDER.indexOf(name).let { if (it < 0) 99 else it }
-        return if (preferred == name) -1 else index
+        if (preferred == name) return -1
+        val index = QUALITY_ORDER.indexOf(name)
+        return if (index < 0) 99 else QUALITY_ORDER.size - 1 - index
     }
 
     /** 与青听 normalizeMVVideoUrl 一致：仅接受合法视频 URL，过滤 HTML/空值/控制字符。 */

@@ -8,9 +8,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -90,8 +90,9 @@ fun MvPlayerScreen(
         try {
             val list = withContext(Dispatchers.IO) { MvRepository.fetchQualities(item.source, item.id) }
             qualities = list
+            // 偏好画质不可用时回退到最低可用画质，与默认「标清」策略一致。
             val preferred = qualityName?.takeIf { name -> list.any { it.name == name } }
-                ?: list.firstOrNull()?.name
+                ?: list.lastOrNull()?.name
             val chosen = preferred ?: MvStore.getQuality(context)
             selectedQuality = chosen
             val url = withContext(Dispatchers.IO) {
@@ -194,8 +195,20 @@ fun MvPlayerScreen(
                         tint = if (isFavorite) Color(0xFFFF6B81) else Color.White,
                     )
                 }
-                IconButton(onClick = { showQualityDialog = true }) {
-                    Icon(Icons.Filled.Tune, contentDescription = "画质", tint = Color.White)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0F5C66))
+                        .clickable { showQualityDialog = true }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "清晰度",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -241,7 +254,7 @@ fun MvPlayerScreen(
     if (showQualityDialog) {
         AlertDialog(
             onDismissRequest = { showQualityDialog = false },
-            title = { Text("选择画质") },
+            title = { Text("选择清晰度") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (qualities.isEmpty()) {
@@ -285,6 +298,18 @@ fun MvPlayerScreen(
                                         fontSize = 13.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .padding(start = 10.dp)
+                                            .size(18.dp),
+                                    )
+                                } else {
+                                    Spacer(Modifier.size(28.dp))
                                 }
                             }
                         }

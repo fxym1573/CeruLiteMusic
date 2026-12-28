@@ -85,7 +85,7 @@ object MvStore {
     }
 
     fun getQuality(context: Context): String =
-        prefs(context).getString(KEY_QUALITY, "蓝光画质") ?: "蓝光画质"
+        prefs(context).getString(KEY_QUALITY, MvRepository.QUALITY_ORDER.last()) ?: MvRepository.QUALITY_ORDER.last()
 
     fun setQuality(context: Context, quality: String) {
         prefs(context).edit().putString(KEY_QUALITY, quality).apply()
