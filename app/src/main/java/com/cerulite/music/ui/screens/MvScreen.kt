@@ -181,21 +181,30 @@ fun MvScreen(
         loadHot(1)
     }
 
-    // 输入后自动搜索，避免额外的「搜索」按钮；回车可立即提交。
-    LaunchedEffect(query) {
-        delay(350)
-        val trimmed = query.trim()
-        if (trimmed != submittedQuery) {
-            submittedQuery = trimmed
-            if (trimmed.isNotEmpty()) selectedTab = TAB_SEARCH
+    // 仅在点击「搜索」按钮或键盘搜索键时提交；输入过程不触发请求。
+    fun submitSearch() {
+        val keyword = query.trim()
+        if (keyword.isBlank()) {
+            AppToast.show(context, "请输入搜索关键词", AppToast.SHORT)
+            return
         }
-    }
-
-    LaunchedEffect(submittedQuery, selectedChannel) {
+        focusManager.clearFocus()
+        submittedQuery = keyword
+        selectedTab = TAB_SEARCH
         searchItems = emptyList()
         searchPage = 1
         searchHasMore = false
-        if (submittedQuery.isNotBlank()) loadSearch(1, submittedQuery)
+        loadSearch(1, keyword)
+    }
+
+    // 切换搜索线路时使用最新已提交关键词重新搜索。
+    LaunchedEffect(selectedChannel) {
+        if (submittedQuery.isNotBlank()) {
+            searchItems = emptyList()
+            searchPage = 1
+            searchHasMore = false
+            loadSearch(1, submittedQuery)
+        }
     }
 
     LaunchedEffect(selectedTab) {
@@ -222,6 +231,7 @@ fun MvScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -233,54 +243,85 @@ fun MvScreen(
                     .weight(1f)
                     .height(44.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(colors.surfaceVariant.copy(alpha = 0.65f))
-                    .padding(horizontal = 14.dp),
+                    .background(colors.surfaceVariant.copy(alpha = 0.65f)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        submittedQuery = query.trim()
-                        if (submittedQuery.isNotEmpty()) selectedTab = TAB_SEARCH
-                    }),
-                    textStyle = TextStyle(fontSize = 15.sp, color = colors.onSurface),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        if (query.isEmpty()) {
-                            Text("搜索 MV", fontSize = 15.sp, color = colors.onSurfaceVariant)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+                        textStyle = TextStyle(fontSize = 15.sp, color = colors.onSurface),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (query.isEmpty()) {
+                                Text("搜索 MV", fontSize = 15.sp, color = colors.onSurfaceVariant)
+                            }
+                            inner()
+                        },
+                    )
+                    if (query.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(colors.onSurfaceVariant.copy(alpha = 0.35f))
+                                .clickable {
+                                    query = ""
+                                    submittedQuery = ""
+                                    searchItems = emptyList()
+                                    selectedTab = TAB_HOT
+                                    focusManager.clearFocus()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "清空",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
                         }
-                        inner()
-                    },
-                )
-                if (query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(colors.onSurfaceVariant.copy(alpha = 0.35f))
-                            .clickable {
-                                query = ""
-                                submittedQuery = ""
-                                focusManager.clearFocus()
-                            },
-                        contentAlignment = Alignment.Center,
+                    }
+                }
+                // 右侧搜索按钮：与搜索框同背景色，仅用竖线分隔 + 主题蓝色「搜索」文字
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .clickable { submitSearch() }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "清空",
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp),
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(18.dp)
+                                .background(accent.copy(alpha = 0.25f)),
+                        )
+                        Text(
+                            text = "搜索",
+                            color = accent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }

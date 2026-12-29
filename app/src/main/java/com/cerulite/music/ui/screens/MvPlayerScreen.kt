@@ -204,9 +204,14 @@ fun MvPlayerScreen(
         }
     }
 
+    // 留出系统状态栏与导航栏安全区：targetSdk 36 默认 edge-to-edge，
+    // 不加 padding 时顶部返回/清晰度等按钮会顶进状态栏被系统手势拦截，底部播放控制条也会被导航条挡住。
+    // padding 放在 background 之前，状态栏区域透出下层主题背景，保证状态栏图标颜色仍可辨识。
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .background(Color.Black),
     ) {
         AndroidView(
